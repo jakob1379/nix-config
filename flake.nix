@@ -61,6 +61,10 @@
       url = "github:cursor/plugins";
       flake = false;
     };
+    emil-skill-src = {
+      url = "github:emilkowalski/skill";
+      flake = false;
+    };
     mattpocock-skills-src = {
       url = "github:mattpocock/skills";
       flake = false;
