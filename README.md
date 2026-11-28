@@ -10,6 +10,10 @@
 
 # Nix config
 
+<p align="center">
+  <img src=".github/assets/flake-graph.svg" width="920" alt="Flake inputs such as nixpkgs and home-manager flow through flake.nix into six NixOS hosts and seven Home Manager profiles">
+</p>
+
 Personal Nix flake for NixOS systems, Home Manager profiles, dotfiles, and
 custom helper scripts.
 
@@ -36,7 +40,9 @@ nix flake show
 - `nixos/` — NixOS hosts, shared defaults, user modules
 - `dotfiles/` — editor, shell, browser, terminal, and desktop configs
 - `bin/` — custom helper commands wrapped into packages
-- `tests/` — end-to-end check for `bin/nix-find`, run by `nix flake check`
+- `tests/` — end-to-end check for `bin/nix-find` and a NixOS VM test that runs
+  `install.sh` and activates `jsg@amd`, both run by `nix flake check`
+  (`nix build .#checks.x86_64-linux.vm-install` for the VM test alone)
 - `scripts/` — supporting scripts for desktop, wallpaper, SSH, and shell
   workflows
 - `lib/` — shared helpers used by flake outputs
@@ -49,5 +55,16 @@ nix flake show
 - `homeConfigurations` — Home Manager profiles
 - `nixosConfigurations` — NixOS host configs
 - `packages` / `apps` — exported packages and runnable apps
+- `packages.x86_64-linux.tmux-bundle` — static tmux plus this config for hosts
+  without Nix:
+
+  ```bash
+  nix build .#tmux-bundle
+  ssh host 'mkdir -p ~/.local/tmux ~/.config/tmux'
+  rsync -rLc --chmod=u+w --delete result/ host:.local/tmux/
+  # once: ssh host 'ln -s ~/.local/tmux/tmux.conf ~/.config/tmux/tmux.conf'
+  # and add to the remote ~/.bashrc: . ~/.local/tmux/env.sh
+  ```
+
 - `devShells.default` — development environment with hooks
 - `formatter` / `checks` — formatting and validation
