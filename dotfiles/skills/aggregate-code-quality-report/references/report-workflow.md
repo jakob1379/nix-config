@@ -19,9 +19,11 @@ Assume:
 
 - Execution starts at the repository root in a clean clone or clean worktree.
 - No previous scanner artifacts, `.pyscn/`, `.desloppify/`, `graphify-out/`, or
-  HTML report exist.
+  HTML report exist. The one exception is a baseline the caller placed at
+  `.scanner-report-artifacts/baseline.json`: the `findings.json` of an earlier
+  run on this repository (section 2).
 - `git`, `uv`, `npx`, and network access for installing scanner packages are
-  available.
+  available, plus `nix` for the Shell profile.
 - Production source must remain unchanged. Scanner state and report artifacts
   are allowed.
 - No commit, push, PR, upload, or source/scanner-data transmission is allowed.
@@ -30,7 +32,8 @@ Assume:
 Create:
 
 - A standalone static report at `scanner-aggregate-report.html`.
-- Fresh supporting artifacts under `.scanner-report-artifacts/`.
+- Fresh supporting artifacts under `.scanner-report-artifacts/`, including the
+  reconciled findings as `findings.json` (section 6).
 - An offline-useful HTML document with no external runtime dependencies.
 - One lane per active tool, chosen in section 4.
 
@@ -53,6 +56,17 @@ by real urgency and impact.
 5. Record the repository name, current branch, current commit SHA, `origin/main`
    SHA when present, ahead/behind counts, and UTC generation timestamp.
 6. Run `git status --short --branch` again.
+7. If `.scanner-report-artifacts/baseline.json` exists, read its `repo`,
+   `commit` and `dirty`. The baseline is usable when git does not track the
+   file, its `repo` is this repository, its `dirty` is not `true`, and
+   `git merge-base --is-ancestor <baseline commit> HEAD` succeeds. Then write
+   `git diff --name-only --no-renames <baseline commit>` to
+   `.scanner-report-artifacts/changed-files.txt`. With no second commit it
+   compares against the working tree, so uncommitted edits to tracked files
+   count, and a renamed file lists both its old and its new path; this is an
+   incremental run. Otherwise this is a full run: say why in the Overview and
+   ignore the baseline. A branch that step 4 rebased has usually lost the
+   baseline commit as an ancestor, so expect a full run there.
 
 Do not claim coverage of latest `main` unless the update succeeded.
 
@@ -109,12 +123,27 @@ Record every lane and every roster skill as `active` or
 Follow `superpowers:dispatching-parallel-agents`: lanes 5.1 to 5.12 are
 independent, so run them as parallel subagents when the host supports it. Give
 each subagent the repository root, its lane section verbatim, the roster rules
-for loading skills, its artifact paths, and the read-only rule. Collect each
-lane's output into `.scanner-report-artifacts/` before section 6.
+for loading skills, this skill's directory (the roster looks beside it), its
+artifact paths, and the read-only rule. Collect each lane's output into
+`.scanner-report-artifacts/` before section 6. Then run section 9, also before
+section 6: its trial findings need that validation and the report lists its
+output.
 
 Scope every whole-tree review (5.4, 5.7, 5.8, 5.10, 5.11, 5.12) to production
 source: skip tests, fixtures, generated code, vendored code, and docs unless the
 lane says otherwise. Record the file list each lane reviewed.
+
+On an incremental run, 5.1 to 5.3 and 5.5 still run on the whole tree: their
+output is not per file. 5.9 reviews the branch's own changes and ignores the
+baseline. Each other lane (5.4, 5.6 to 5.8, 5.10 to 5.12) reads only the
+production files in `changed-files.txt`, plus the callers it needs to judge
+them, but only when the baseline's `lanes_done` names it. A lane the baseline
+did not finish reads the whole tree. So does a conditional skill inside a lane
+(5.10 to 5.12) that the baseline's `lanes_done` does not name, even when the
+lane has no changed files. When a lane the baseline finished has no changed
+files and no such skill ran in it, record it as
+`not applicable: unchanged since <baseline commit>`; a lane where one ran is
+active. A request for a full review overrides this and makes the run a full run.
 
 ### 5.1 Stack-profile lanes
 
@@ -305,7 +334,8 @@ Run only when the roster's Branch delta predicate holds. Review
 others, all reviewing the same patch file written outside the repository:
 
 - `security-review` (built-in).
-- `code-review` (built-in) at its default level. Never `max` or `ultra`.
+- `code-review` (built-in) at level `medium`, passed explicitly: with no level
+  it reuses the last one typed. Never `max` or `ultra`.
 - `open-code-review:delegate-review` with `--from origin/main --to HEAD`.
 - `ponytail:ponytail-review`.
 - `superpowers:requesting-code-review`.
@@ -416,6 +446,96 @@ For every aggregate finding include:
 - Recommended next action.
 - Classification: `confirmed`, `corroborated`, `tool-only`, `false positive`, or
   `noise`.
+- An id that survives edits: `<category>:<path>:<anchor>`. The category is one
+  of `security`, `correctness`, `data-loss`, `reliability`, `performance`,
+  `complexity`, `duplication`, `dead-code`, `test-gap`, `accessibility`,
+  `design`, `architecture`, `style`, `shortcut`. The path is the finding's main
+  file, relative to the repository root. The anchor is the enclosing function,
+  class or top-level key, or the tool's rule id when there is none. The anchor
+  may itself hold colons (`Foo::bar`); the first two colons split the id. Never
+  put a line number in an id. Two findings with the same id are one finding, so
+  when two different defects would share one, add a word to the anchor that
+  tells them apart. When a defect matches a baseline finding in the same file,
+  reuse the baseline's id.
+
+Write every finding to `.scanner-report-artifacts/findings.json`, including the
+ones classified as a false positive or noise, so a later run does not validate
+them again:
+
+```json
+{
+  "repo": "<owner/name>",
+  "commit": "<current commit SHA>",
+  "generated": "<UTC timestamp>",
+  "baseline": "<baseline commit, or null on a full run>",
+  "dirty": false,
+  "lanes_done": ["5.4", "5.7", "5.10", "5.10:mobile-native"],
+  "findings": [
+    {
+      "id": "<category>:<path>:<anchor>",
+      "status": "new | open | fixed | dismissed",
+      "severity": "High | Medium | Low | Advisory",
+      "title": "<concise title>",
+      "path": "<main file>",
+      "line": 0,
+      "locations": ["<path>:<line>"],
+      "impact": "<impact and evidence>",
+      "trigger": "<trigger or reachability>",
+      "confidence": "high | medium | low",
+      "agreement": "<tool agreement or disagreement>",
+      "action": "<recommended next action>",
+      "classification": "<as above>",
+      "lanes": ["<each reporting tool or lane>"]
+    }
+  ]
+}
+```
+
+`dirty` is `true` when the status of section 2 step 6 listed a change to a
+tracked file (any entry but `??`). Such a run reviewed code that `commit` does
+not hold and that no later diff against `commit` can show, so the next run
+refuses it as a baseline (section 2).
+
+`lanes_done` lists the lanes among 5.4, 5.6 to 5.8 and 5.10 to 5.12 whose review
+is complete for this commit, and each conditional skill that ran inside one as
+`<lane>:<skill>` (`5.10:mobile-native`): each one that finished in this run,
+plus each one the baseline finished that had no changed files. Leave out a lane
+that failed, was skipped, or stopped early.
+
+`locations` lists every affected location and each caller the trigger rests on.
+`impact`, `trigger`, `confidence`, `agreement` and `action` hold the items of
+the list above in full: a later run reports a carried-over finding from this
+record alone, without reading its source again.
+
+A false positive or noise has status `dismissed`, on every kind of run and
+whatever the rules below would otherwise give it. Drop a `dismissed` finding
+whose file is gone and was not renamed, or whose file changed and no longer
+holds the code it was about. Graphify coupling observations, architecture
+candidates, the lean backlog, the shortcut ledger and advisory design and motion
+findings have severity `Advisory`, since they carry no operational severity; the
+delta counts them like any other finding. On a full run every other status is
+`new`. On an incremental run, drop every baseline finding already `fixed` before
+applying the rules below, as if the baseline never held it: it was reported as
+fixed once, and the same defect found again is `new`. A finding's file is
+changed when its `path` or any file in its `locations` is in
+`changed-files.txt`. Then:
+
+- First, a baseline finding whose file was renamed
+  (`git diff --name-status -M <baseline commit>` marks the pair `R`) follows the
+  file: put the new path in its id and validate it there. A rename alone makes
+  no finding `fixed` or `new`.
+- A baseline finding whose file is unchanged carries over with every recorded
+  field and status `open`, unless a whole-tree tool in this run no longer
+  reports it; then check the source and mark it `fixed` or keep it.
+- A baseline finding whose file changed is validated again: `open` when it still
+  holds, `fixed` when it does not.
+- A finding whose id is not in the baseline is `new`.
+- A `dismissed` baseline finding whose file is unchanged stays `dismissed`
+  without another look.
+
+A change in a file that a carried-over finding does not list can still make it
+reachable or unreachable, and stays unseen until one of its own files changes or
+a full run is requested; say so in the limitations of every incremental run.
 
 Never average tool scores. Compare the tools by purpose. Each stack profile
 states its tools' purposes; the always-on and conditional lanes are:
@@ -428,7 +548,7 @@ states its tools' purposes; the always-on and conditional lanes are:
 - Ponytail Debt: deliberate, marked shortcuts and whether each names an upgrade
   trigger.
 - Accessibility: WCAG 2.1 AA issues visible in UI source.
-- Architecture: deepening opportunities weighted by churn.
+- Architecture: deepening opportunities.
 - Whole-tree code review: per-language OCR rules and documented-standards
   conformance.
 - Branch delta: independent review seats on the current branch's changes.
@@ -480,13 +600,32 @@ Include a skill coverage table: every skill in
 (`used`, `fallback`, `not applicable: <predicate>`, `missing`, or
 `excluded: <reason>`).
 
-If no earlier report or scanner artifacts existed, state exactly:
+On a full run with no baseline, state exactly:
 
 ```text
 Baseline delta: unavailable; this is a fresh clean-environment baseline.
 ```
 
-Never invent a post-rebase delta.
+On a full run that refused a baseline, state the reason instead:
+
+```text
+Baseline delta: unavailable; the baseline was not usable: <reason>.
+```
+
+On a full run that was asked for although a baseline was usable, state:
+
+```text
+Baseline delta: unavailable; a full review was requested, so the baseline at <baseline commit> was ignored.
+```
+
+On an incremental run, state the counts from `findings.json` instead, and mark
+each finding's status wherever the report lists it:
+
+```text
+Baseline delta against <baseline commit>: <n> new, <n> still open, <n> fixed.
+```
+
+Never invent a delta the baseline does not support.
 
 ### Priority Matrix
 
@@ -534,13 +673,15 @@ output, and quote the evidence before claiming it passed.
 
 Run all applicable checks:
 
-1. Parse every generated JSON artifact.
+1. Parse every generated JSON artifact. In `findings.json`, confirm every id is
+   unique, has a category, a path and an anchor, and holds no line number, and
+   that the report's High/Medium/Low counts match its `new` and `open` findings.
 2. Parse `scanner-aggregate-report.html` with Python's standard-library
    `html.parser`.
 3. Verify all tab IDs, panel IDs, `aria-controls`, and `aria-labelledby` values
    are unique and paired.
-4. Search for stale SHAs, old dates, removed paths, placeholder scores, `TODO`,
-   `TBD`, and sample data.
+4. Search for stale SHAs (the baseline commit in the delta line is not one), old
+   dates, removed paths, placeholder scores, `TODO`, `TBD`, and sample data.
 5. Confirm a tab exists for every active lane, the Overview lists every inactive
    lane with its reason, and the skill coverage table has a row for every roster
    skill.
@@ -554,7 +695,8 @@ Run all applicable checks:
 
 ## 9. Propose stack-profile updates
 
-The installed skill may be read-only. Never edit it. Write proposals under
+Run this section after the lanes of section 5 and before section 6. The
+installed skill may be read-only. Never edit it. Write proposals under
 `.scanner-report-artifacts/proposed-stacks/` for the user to promote.
 
 For each unprofiled stack:
@@ -575,10 +717,12 @@ For each unprofiled stack:
 
 For each broken profile (section 5.1), write
 `proposed-stacks/<stack>.feedback.md` with the failing command, the error, the
-tool version, and the corrected command if one ran successfully.
+tool version, and the corrected command if one ran successfully. Write one too
+for an active profile whose Provenance carries a `shortcut:` note, giving the
+values this run observed for the fields the note says are missing.
 
 If the trial failed or no suitable analyzer exists, still write the proposal
-with the failure recorded, so the next run starts from it.
+with the failure recorded.
 
 ## 10. Return the handoff
 
@@ -590,7 +734,8 @@ Return a concise summary containing:
 - High/Medium/Low counts.
 - The most important validated findings.
 - Detected stacks, active lanes, and successful and failed tools.
-- Whether this is a fresh baseline.
+- Whether this is a full or an incremental run, with the delta counts, and the
+  path of `findings.json` to hand the next run as its baseline.
 - Validation performed.
 - Browser-preview limitations.
 - Proposed stack profiles, each with its path and the promote step: copy it to

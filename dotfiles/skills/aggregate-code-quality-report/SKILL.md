@@ -1,14 +1,14 @@
 ---
 name: aggregate-code-quality-report
-description:
+description: >-
   Generate a fresh, source-validated, offline aggregate code-quality report for
   a repository. Combines stack-profile scanners (Python: Skylos, PySCN, AI Slop
   Detector; JS/TS: Biome; Shell: ShellCheck, ysap-lint) with every installed
   security, design, and quality skill: Desloppify, Graphify, architecture,
-  Ponytail, OCR and standards review, branch-delta review seats, and
-  conditional accessibility, frontend-design, motion, and language lanes. Use
-  when the user asks for an aggregate scanner report, a clean
-  code-health baseline, a multi-scanner technical-debt report, or the exact
+  Ponytail, OCR and standards review, branch-delta review seats, and conditional
+  accessibility, frontend-design, motion, and language lanes. Use when the user
+  asks for an aggregate scanner report, a clean code-health baseline, a
+  multi-scanner technical-debt report, or the exact
   `scanner-aggregate-report.html` artifact. Do not use for a single-tool scan,
   ordinary code review, or requests to fix findings.
 ---
@@ -39,13 +39,16 @@ signals, and rank real risks without modifying production code.
    extraction run by host-agent subagents as defined in the reference.
 7. Keep source inspection read-only. Allow only Git update operations authorized
    by the workflow plus scanner state and report artifacts.
-8. Generate the detailed offline report at `scanner-aggregate-report.html` and
-   fresh supporting evidence under `.scanner-report-artifacts/`.
-9. Validate all machine-readable artifacts, HTML structure, accessibility
-   wiring, revision references, redactions, and final repository status before
-   reporting completion.
-10. Draft stack-profile proposals for unprofiled stacks and broken profiles
-    under `.scanner-report-artifacts/proposed-stacks/`.
+8. Draft stack-profile proposals for unprofiled stacks and broken profiles under
+   `.scanner-report-artifacts/proposed-stacks/`, before findings are reconciled.
+9. Generate the detailed offline report at `scanner-aggregate-report.html` and
+   fresh supporting evidence under `.scanner-report-artifacts/`, with the
+   reconciled findings as `findings.json`. When the caller placed an earlier
+   run's `findings.json` at `.scanner-report-artifacts/baseline.json`, review
+   only what changed since and report the delta.
+10. Validate all machine-readable artifacts, HTML structure, accessibility
+    wiring, revision references, redactions, and final repository status before
+    reporting completion.
 
 ## Integrity rules
 

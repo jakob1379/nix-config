@@ -6,9 +6,19 @@ report uses it. The report's Overview lists each row's status: `used`,
 
 ## Loading a skill
 
-Invoke the skill by name. When it is marked `disable-model-invocation`, absent
-from the host's skill list, or installed for another agent, read its `SKILL.md`
-instead and follow only the steps named here:
+`<name>` below is the skill's name without its plugin prefix: `ponytail-audit`
+for `ponytail:ponytail-audit`.
+
+A row marked `(built-in)` is never read from disk: when the host does not offer
+it, mark it `missing`. For every other row, look beside this skill first. When
+`<the directory you loaded this skill from>/../<name>/SKILL.md` exists, read
+that file and follow only the steps named here: it is the copy pinned with this
+skill, as in the `agent-skills` package. Use the path you were given, not its
+resolved target.
+
+Otherwise invoke the skill by name. When it is marked
+`disable-model-invocation`, absent from the host's skill list, or installed for
+another agent, read its `SKILL.md` instead and follow only the steps named here:
 
 ```bash
 find -L ~/.claude/skills ~/.agents/skills -path '*/<name>/SKILL.md' | head -1
@@ -16,9 +26,11 @@ find -L ~/.claude/skills ~/.agents/skills -path '*/<name>/SKILL.md' | head -1
 
 If it is not installed, use the fallback in its lane section and mark it
 `missing` or `fallback`. Every skill runs under this report's rules: read-only
-on source, offline report, no fixes, no commits, no files outside
-`.scanner-report-artifacts/` and the report. Where a skill's own steps write
-files, open a browser, ask the user, or apply fixes, skip those steps.
+on source, offline report, no fixes, no commits, no files in the repository
+outside `.scanner-report-artifacts/`, the report, and the scanner state of lanes
+5.2 and 5.3 (`.desloppify/`, `graphify-out/`). Where a skill's own steps write
+files anywhere else, open a browser, ask the user, or apply fixes, skip those
+steps.
 
 ## Predicates
 
@@ -50,7 +62,7 @@ files, open a browser, ask the user, or apply fixes, skip those steps.
 | `open-code-review:delegate-review`                | security/quality | lane 5.8 rules; branch-delta seat in 5.9            | always       |
 | `mattpocock-skills:code-review`                   | quality          | lane 5.8 Standards axis; branch-delta seat in 5.9   | always       |
 | `security-review` (built-in)                      | security         | branch-delta seat in 5.9                            | Branch delta |
-| `code-review` (built-in)                          | security/quality | branch-delta seat in 5.9, default level             | Branch delta |
+| `code-review` (built-in)                          | security/quality | branch-delta seat in 5.9, level `medium`            | Branch delta |
 | `ponytail:ponytail-review`                        | quality          | branch-delta seat in 5.9                            | Branch delta |
 | `superpowers:requesting-code-review`              | quality          | branch-delta seat in 5.9                            | Branch delta |
 | `converge-review`                                 | quality          | 5.9 seat isolation and merge rules, no fix loop     | Branch delta |

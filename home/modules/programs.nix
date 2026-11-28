@@ -41,19 +41,7 @@ let
     ];
     text = builtins.readFile ../../scripts/tmux/host-color.sh;
   };
-  # prototype is left out: mattpocock-skills ships a skill with the same name.
-  emilSkills = lib.genAttrs (lib.remove "prototype" (
-    lib.attrNames (builtins.readDir "${inputs.emil-skill-src}/skills")
-  )) (name: "${inputs.emil-skill-src}/skills/${name}");
-  aiSkills = {
-    aggregate-code-quality-report = ../../dotfiles/skills/aggregate-code-quality-report;
-    converge-review = "${inputs.converge-review-src}/skills/converge-review";
-    frontend-design = "${inputs.claude-plugins-src}/plugins/frontend-design/skills/frontend-design";
-    progress-party = ../../dotfiles/skills/progress-party;
-    redesign = ../../dotfiles/skills/redesign;
-    unslop = "${inputs.cursor-plugins-src}/pstack/skills/unslop";
-  }
-  // emilSkills;
+  aiSkills = import ../../lib/ai-skills.nix { inherit inputs lib; };
   mattpocockSkills =
     (lib.importJSON "${inputs.mattpocock-skills-src}/.claude-plugin/plugin.json").skills;
 in
