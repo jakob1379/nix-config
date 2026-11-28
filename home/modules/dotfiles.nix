@@ -51,8 +51,10 @@
           NIX_BUILD_CORES = "$(${pkgs.busybox}/bin/nproc --ignore=1)";
           PAGER = "${pkgs.bat}/bin/bat -p";
           SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+          T3CODE_TELEMETRY_ENABLED = "false";
         };
       };
       fonts.fontconfig.enable = true;
+      systemd.user.sessionVariables.T3CODE_TELEMETRY_ENABLED = "false";
     };
 }
