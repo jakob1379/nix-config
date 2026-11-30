@@ -23,9 +23,12 @@ let
       };
 
       Service = {
-        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg mountPath}";
+        ExecStartPre = [
+          "-${lib.getExe' pkgs.fuse3 "fusermount3"} -uz ${lib.escapeShellArg mountPath}"
+          "${lib.getExe' pkgs.coreutils "mkdir"} -p ${lib.escapeShellArg mountPath}"
+        ];
         ExecStart = ''
-          ${pkgs.rclone}/bin/rclone mount \
+          ${lib.getExe pkgs.rclone} mount \
             --allow-other \
             --attr-timeout 1h \
             --buffer-size=32M \
@@ -37,7 +40,7 @@ let
             --vfs-fast-fingerprint \
             ${remote}:${remotePath} ${lib.escapeShellArg mountPath}
         '';
-        ExecStop = "fusermount -u ${lib.escapeShellArg mountPath}";
+        ExecStop = "${lib.getExe' pkgs.fuse3 "fusermount3"} -uz ${lib.escapeShellArg mountPath}";
         Type = "notify";
         Restart = "on-failure";
         RestartSec = "10s";
