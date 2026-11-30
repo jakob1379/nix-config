@@ -290,7 +290,7 @@ spawn-at-startup "noctalia" "--daemon"
 spawn-at-startup "spotify"
 spawn-at-startup "zen"
 spawn-at-startup "t3code-desktop"
-spawn-at-startup "ghostty"
+spawn-at-startup "ghostty" "--class=com.mitchellh.ghostty.startup"
 spawn-sh-at-startup "systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE NIRI_SOCKET; dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE NIRI_SOCKET; systemctl --user start emacs.service"
 
 // To run a shell command (with variables, pipes, etc.), use spawn-sh-at-startup:
@@ -385,7 +385,7 @@ window-rule {
 
 window-rule {
     match at-startup=true app-id=r#"^com\.t3tools\.T3Code$"#
-    match at-startup=true app-id=r#"^com\.mitchellh\.ghostty$"#
+    match app-id=r#"^com\.mitchellh\.ghostty\.startup$"#
     open-on-workspace "2"
 }
 
