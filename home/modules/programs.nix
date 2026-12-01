@@ -245,6 +245,7 @@ in
               CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1";
             };
             autoMemoryEnabled = false;
+            model = "claude-opus-5-5";
             tui = "fullscreen";
             sandbox.enabled = true;
             agentPushNotifEnabled = true;
