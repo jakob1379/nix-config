@@ -56,7 +56,7 @@ in
     in
     {
       home = {
-        packages = lib.optionals claude [
+        packages = [
           inputs.numtide-llm-agents.packages.${system}.open-code-review
         ];
         shell.enableBashIntegration = true;
