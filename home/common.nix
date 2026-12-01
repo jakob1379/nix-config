@@ -1,5 +1,4 @@
 {
-  config,
   lib,
   ...
 }:
@@ -34,11 +33,4 @@
   };
 
   home.stateVersion = "24.05";
-
-  # nixos-unstable branched to 27.05 before home-manager master bumped release.json
-  home.enableNixpkgsReleaseCheck =
-    if config.home.version.release == "26.11" then
-      false
-    else
-      lib.warn "home-manager bumped its release: remove enableNixpkgsReleaseCheck override in home/common.nix" true;
 }
