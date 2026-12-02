@@ -40,6 +40,22 @@
         "type": "github"
       }
     },
+    "asd-ste100-skill-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796037440,
+        "narHash": "sha256-aRssIyWgDVdanf1hC0oUMigK6/23dcPQ/Jfo8EO3tOA=",
+        "owner": "danyuchn",
+        "repo": "asd-ste100-skill",
+        "rev": "b390edb3521d5bc53f9cba0d4f2abfd7311464c7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "danyuchn",
+        "repo": "asd-ste100-skill",
+        "type": "github"
+      }
+    },
     "bun2nix": {
       "inputs": {
         "flake-parts": [
@@ -639,6 +655,7 @@
       "inputs": {
         "agent-skills": "agent-skills",
         "ai-usagebar": "ai-usagebar",
+        "asd-ste100-skill-src": "asd-ste100-skill-src",
         "claude-plugins-src": "claude-plugins-src",
         "converge-review-src": "converge-review-src",
         "cursor-plugins-src": "cursor-plugins-src",

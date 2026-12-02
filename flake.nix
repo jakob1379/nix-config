@@ -49,6 +49,10 @@
       url = "github:denisidoro/navi-tldr-pages";
       flake = false;
     };
+    asd-ste100-skill-src = {
+      url = "github:danyuchn/asd-ste100-skill";
+      flake = false;
+    };
     claude-plugins-src = {
       url = "github:anthropics/claude-plugins-official";
       flake = false;

@@ -151,9 +151,9 @@ in
         agent-skills = {
           enable = true;
           sources =
-            lib.mapAttrs (name: p: {
-              path = dirOf p;
-              filter.nameRegex = "^${name}$";
+            lib.mapAttrs (_: path: {
+              inherit path;
+              filter.maxDepth = 0;
             }) aiSkills
             // {
               superpowers = {
