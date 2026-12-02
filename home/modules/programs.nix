@@ -52,6 +52,7 @@ in
     let
       sshSocketDir = config.home.homeDirectory + "/.ssh/sockets";
       gui = config.customPackages.gui.enable;
+      claude = config.programs.claude-code.enable;
     in
     {
       home = {
@@ -77,12 +78,14 @@ in
           # symlink to the source keeps every declared path inside it.
           # Pinned via flake.lock; `nix flake update` bumps them.
           # open-code-review needs the `ocr` binary on PATH (see home.packages).
-          // lib.mapAttrs' (name: src: lib.nameValuePair ".claude/skills/${name}" { source = src; }) {
-            mattpocock-skills = inputs.mattpocock-skills-src;
-            open-code-review = "${inputs.open-code-review-src}/plugins/open-code-review/claude-code";
-            ponytail = inputs.ponytail-src;
-            superpowers = inputs.superpowers-src;
-          };
+          // lib.optionalAttrs claude (
+            lib.mapAttrs' (name: src: lib.nameValuePair ".claude/skills/${name}" { source = src; }) {
+              mattpocock-skills = inputs.mattpocock-skills-src;
+              open-code-review = "${inputs.open-code-review-src}/plugins/open-code-review/claude-code";
+              ponytail = inputs.ponytail-src;
+              superpowers = inputs.superpowers-src;
+            }
+          );
       };
 
       programs = {
@@ -117,11 +120,13 @@ in
               if [[ $(type -t flyline) == builtin ]]; then
                 flyline key bind Ctrl+w 'always=runBashCommand(__nix_find_widget)'
                 flyline key bind Ctrl+g 'always=runBashCommand(_navi_widget)'
+              ${lib.optionalString claude ''
 
                 flyline set-agent-mode \
                   --system-prompt "Be concise. Answer with a JSON array of at most 3 items with objects containing: command and description. Command will be a Bash command. " \
                   --trigger-prefix ': ' \
                   --command '${lib.getExe pkgs.claude-code} --model claude-opus-5-5 --effort low --print'
+              ''}
               fi
             '')
           ];
@@ -758,6 +763,8 @@ in
           enable = true;
           settings = builtins.fromTOML (builtins.readFile ../../dotfiles/starship/starship.toml);
         };
+
+        terma.enable = true;
 
         tmux = {
           enable = true;
