@@ -452,8 +452,9 @@ timeout 300 <bubblewrap path>/bin/bwrap --unshare-all --die-with-parent --cleare
 echo "exit status: $?"
 ```
 
-When `bwrap` cannot start, for example inside another sandbox, record the lane
-as `not applicable: no isolation`. Run the workload only inside it.
+When stderr holds a `bwrap:` error about creating a namespace, for example
+inside another sandbox, record the lane as `not applicable: no isolation`. Run
+the workload only inside it.
 
 Afterwards, whatever the exit status, delete the directory the block printed, by
 its literal path. If the host refuses, name it in the limitations.
@@ -462,11 +463,11 @@ its literal path. If the host refuses, name it in the limitations.
 When the tool rejects it, retry only with a command its error names for the same
 program; otherwise record the lane as failed. Run only `scan`.
 
-Exit status: 0 means the scan finished, 124 means the timeout, and anything else
-is a failure that stderr explains. Success check: `fast-anything.json` parses
-and has a `hotspots` array. An empty array is inconclusive: no time was
-attributed to the repository's own functions. On a non-zero exit, delete the
-file, since it is empty.
+Exit status: 0 means the scan finished, 124 means the timeout, and anything
+else, except that `bwrap:` error, is a failure that stderr explains. Success
+check: `fast-anything.json` parses and has a `hotspots` array. An empty array is
+inconclusive: no time was attributed to the repository's own functions. On a
+non-zero exit, delete the file, since it is empty.
 
 Extract `wall_seconds`, `notes`, and each hotspot's `id`, `file`, `line`,
 `share`, `self_share` and `calls`. Sort by `share`: the tool's own order favours
