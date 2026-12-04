@@ -42,10 +42,9 @@ of workflow section 4.
   server templates (`.jinja`, `.j2`, `.hbs`, `.erb`, `.ejs`).
 - **Web UI**: UI, plus CSS or a browser framework (`.css`, `.scss`, Tailwind,
   React, Vue, Svelte, Astro).
-- **Motion**: UI source or a stylesheet containing `transition`, `animation`,
-  `@keyframes`, `requestAnimationFrame`, or a dependency on `motion`,
-  `framer-motion`, `react-spring`, `gsap`, `@react-spring/*`,
-  `react-native-reanimated`.
+- **Motion**: `transition`, `animation`, `@keyframes` or `requestAnimationFrame`
+  in UI source or a stylesheet, or a dependency on `motion`, `framer-motion`,
+  `react-spring`, `gsap`, `@react-spring/*`, `react-native-reanimated`.
 - **Gestures**: Motion, plus drag, swipe, or pointer-tracking code, or a
   dependency on `vaul`, `@use-gesture/*`, `react-native-gesture-handler`.
 - **Expo**: a `package.json` depends on `expo` or `react-native`.

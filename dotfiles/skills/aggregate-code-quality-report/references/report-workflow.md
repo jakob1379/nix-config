@@ -151,8 +151,9 @@ baseline's `lanes_done` sets the scope:
 - Lane not named: it reads the whole tree.
 - Lane named: it reads only the production files in `changed-files.txt`, plus
   the callers it needs to judge them.
-- Lane named, but not an active conditional skill inside it (5.10 to 5.12): that
-  skill reads the whole tree, even when the lane has no changed files.
+- Lane named, but `lanes_done` has no `<lane>:<skill>` entry for a conditional
+  skill that is active in it (5.10 to 5.12): that skill reads the whole tree,
+  even when the lane has no changed files.
 - Lane named, no changed files, and no such skill to run: record the lane as
   `not applicable: unchanged since <baseline commit>`.
 
