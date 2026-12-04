@@ -418,31 +418,41 @@ Findings enter section 6.
 Run only when the roster's Workload predicate holds. `fast-anything scan` runs
 the program under a profiler and measures each function's share of the run.
 
-Read `locked.rev`, build that revision, and record the version. A first build
-compiles Rust and can take 15 minutes, so run it in the background:
+Read `locked.rev`, then build that revision and bubblewrap, and record the tool
+version. A first build compiles Rust and can take 15 minutes: start the build as
+a background task and wait for it to finish before you continue.
 
 ```bash
 nix flake metadata github:jakob1379/fast-anything-flake --json
 nix build --no-link --print-out-paths github:jakob1379/fast-anything-flake/<locked.rev>
+nix build --no-link --print-out-paths nixpkgs#bubblewrap
 <out path>/bin/fast-anything --version
 ```
 
-This lane executes repository code, and the tool writes `.fast/` beside it, so
-profile a clone of `HEAD` in the temp directory, without the caller's
-environment variables and home directory. The workload still has network access.
-Run this block in one shell call that may take over five minutes:
+This lane executes repository code, so it profiles a clone of `HEAD` inside
+bubblewrap: no network, no inherited environment, and no writes outside the
+clone's directory. Run this block in one shell call that may take over five
+minutes:
 
 ```bash
 work=$(mktemp -d)
 echo "$work"
 git clone -q . "$work/repo"
 mkdir "$work/home"
-timeout 300 env -i HOME="$work/home" PATH="$PATH" \
-  <out path>/bin/fast-anything --dir "$work/repo" --json scan -- <workload command> \
+timeout 300 <bubblewrap path>/bin/bwrap --unshare-all --die-with-parent --clearenv \
+  --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run \
+  --ro-bind-try /run/current-system /run/current-system \
+  --tmpfs /nix/var/nix/daemon-socket \
+  --bind "$work" "$work" --chdir "$work/repo" \
+  --setenv HOME "$work/home" --setenv PATH "$PATH" \
+  <out path>/bin/fast-anything --json scan -- <workload command> \
   > .scanner-report-artifacts/fast-anything.json \
   2> .scanner-report-artifacts/fast-anything-stderr.txt
 echo "exit status: $?"
 ```
+
+When `bwrap` cannot start, for example inside another sandbox, record the lane
+as `not applicable: no isolation`. Run the workload only inside it.
 
 Afterwards, whatever the exit status, delete the directory the block printed, by
 its literal path. If the host refuses, name it in the limitations.

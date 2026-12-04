@@ -54,8 +54,8 @@ of workflow section 4.
 - **Workload**: the repository documents a single command, without shell
   operators, that runs its own Python, JavaScript, TypeScript, Ruby, Java,
   Kotlin, Go, PHP, C, C++, C# or R program and exits by itself. In a fresh clone
-  it works without a separate install step, credentials, or network services,
-  and changes nothing outside its directory. A test suite is not a workload.
+  it works without a separate install step, credentials, or network access, and
+  changes nothing outside its directory. A test suite is not a workload.
 
 ## Lanes and roles
 
