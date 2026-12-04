@@ -11,10 +11,11 @@ for `ponytail:ponytail-audit`.
 
 A row marked `(built-in)` is never read from disk: when the host does not offer
 it, mark it `missing`. For every other row, look beside this skill first. When
-`<the directory you loaded this skill from>/../<name>/SKILL.md` exists, read
-that file and follow only the steps named here: it is the copy pinned with this
-skill, as in the `agent-skills` package. Use the path you were given, not its
-resolved target.
+`<skills directory>/<name>/SKILL.md` exists, read that file and follow only the
+steps named here: it is the copy pinned with this skill, as in the
+`agent-skills` package. `<skills directory>` is the path of the directory
+holding this skill's `SKILL.md`, with its last component cut off as text: a
+shell `..` follows the symlink into the Nix store.
 
 Otherwise invoke the skill by name. When it is marked
 `disable-model-invocation`, absent from the host's skill list, or installed for
@@ -25,28 +26,37 @@ find -L ~/.claude/skills ~/.agents/skills -path '*/<name>/SKILL.md' | head -1
 ```
 
 If it is not installed, use the fallback in its lane section and mark it
-`missing` or `fallback`. Every skill runs under this report's rules: read-only
-on source, offline report, no fixes, no commits, no files in the repository
-outside `.scanner-report-artifacts/`, the report, and the scanner state of lanes
-5.2 and 5.3 (`.desloppify/`, `graphify-out/`). Where a skill's own steps write
-files anywhere else, open a browser, ask the user, or apply fixes, skip those
-steps.
+`fallback`; when that section defines none, mark it `missing`. Every skill runs
+under this report's rules: read-only on source, offline report, no fixes, no
+commits, no files in the repository outside `.scanner-report-artifacts/`, the
+report, and the scanner state of lanes 5.2 and 5.3 (`.desloppify/`,
+`graphify-out/`). Where a skill's own steps write files anywhere else, open a
+browser, ask the user, or apply fixes, skip those steps.
 
 ## Predicates
+
+Judge file predicates on tracked files outside the vendored and generated paths
+of workflow section 4.
 
 - **UI**: tracked `.html`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.astro`, or
   server templates (`.jinja`, `.j2`, `.hbs`, `.erb`, `.ejs`).
 - **Web UI**: UI, plus CSS or a browser framework (`.css`, `.scss`, Tailwind,
   React, Vue, Svelte, Astro).
-- **Motion**: UI source containing `transition`, `animation`, `@keyframes`,
-  `requestAnimationFrame`, or a dependency on `motion`, `framer-motion`,
-  `react-spring`, `gsap`, `@react-spring/*`, `react-native-reanimated`.
+- **Motion**: UI source or a stylesheet containing `transition`, `animation`,
+  `@keyframes`, `requestAnimationFrame`, or a dependency on `motion`,
+  `framer-motion`, `react-spring`, `gsap`, `@react-spring/*`,
+  `react-native-reanimated`.
 - **Gestures**: Motion, plus drag, swipe, or pointer-tracking code, or a
   dependency on `vaul`, `@use-gesture/*`, `react-native-gesture-handler`.
 - **Expo**: a `package.json` depends on `expo` or `react-native`.
 - **Sonner**: a `package.json` depends on `sonner`.
 - **Swift**: a tracked `.swift` file.
 - **Branch delta**: the current branch has commits not in `origin/main`.
+- **Workload**: the repository documents a command that runs its own Python,
+  JavaScript, TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, C# or R program
+  and exits by itself. In a fresh clone it works without a separate install
+  step, credentials, or network services, and changes nothing outside its
+  directory. A test suite is not a workload.
 
 ## Lanes and roles
 

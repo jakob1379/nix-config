@@ -23,7 +23,7 @@ Assume:
   `.scanner-report-artifacts/baseline.json`: the `findings.json` of an earlier
   run on this repository (section 2).
 - `git`, `uv`, `npx`, and network access for installing scanner packages are
-  available, plus `nix` for the Shell profile.
+  available, plus `nix` for the Shell profile and lane 5.13.
 - Production source must remain unchanged. Scanner state and report artifacts
   are allowed.
 - No commit, push, PR, upload, or source/scanner-data transmission is allowed.
@@ -31,11 +31,10 @@ Assume:
 
 Create:
 
-- A standalone static report at `scanner-aggregate-report.html`.
+- A standalone static report at `scanner-aggregate-report.html`, usable offline
+  with no external runtime dependencies.
 - Fresh supporting artifacts under `.scanner-report-artifacts/`, including the
   reconciled findings as `findings.json` (section 6).
-- An offline-useful HTML document with no external runtime dependencies.
-- One lane per active tool, chosen in section 4.
 
 Apply this rule throughout: scanner labels are leads, not conclusions. Validate
 findings against current source, reconcile overlapping signals, and rank risks
@@ -50,8 +49,9 @@ by real urgency and impact.
 4. Update against `origin/main`:
    - On `main`, use a fast-forward-only update.
    - On another branch, rebase it onto `origin/main`.
-   - If `origin/main` is absent or local changes prevent the update, report the
-     exact limitation and continue without destructive cleanup. Do not silently
+   - If the rebase conflicts, run `git rebase --abort`.
+   - If `origin/main` is absent or the update did not succeed, report the exact
+     limitation and continue without destructive cleanup. Do not silently
      substitute another default branch.
 5. Record the repository name, current branch, current commit SHA, `origin/main`
    SHA when present, ahead/behind counts, and UTC generation timestamp.
@@ -59,14 +59,15 @@ by real urgency and impact.
 7. If `.scanner-report-artifacts/baseline.json` exists, read its `repo`,
    `commit` and `dirty`. The baseline is usable when git does not track the
    file, its `repo` is this repository, its `dirty` is not `true`, and
-   `git merge-base --is-ancestor <baseline commit> HEAD` succeeds. Then write
+   `git merge-base --is-ancestor <baseline commit> HEAD` succeeds. A usable
+   baseline makes this an incremental run: write the output of
    `git diff --name-only --no-renames <baseline commit>` to
    `.scanner-report-artifacts/changed-files.txt`. With no second commit it
    compares against the working tree, so uncommitted edits to tracked files
-   count, and a renamed file lists both its old and its new path; this is an
-   incremental run. Otherwise this is a full run: say why in the Overview and
-   ignore the baseline. A branch that step 4 rebased has usually lost the
-   baseline commit as an ancestor, so expect a full run there.
+   count, and a renamed file lists both its old and its new path. Without a
+   usable baseline this is a full run: say why in the Overview and ignore the
+   baseline. A branch that step 4 rebased has usually lost the baseline commit
+   as an ancestor, so expect a full run there.
 
 Do not claim coverage of latest `main` unless the update succeeded.
 
@@ -112,8 +113,8 @@ A stack is **under threshold** when it has tracked source files but too few to
 activate its profile or count as unprofiled. Record its file count; the Tool
 Comparison names it as covered only by the always-on lanes.
 
-Read [skill-roster.md](skill-roster.md). Its predicates decide which skill lanes
-(5.2 to 5.12) and which conditional skills inside them are active.
+Read [skill-roster.md](skill-roster.md). Its predicates decide which lanes (5.2
+to 5.13) and which conditional skills inside them are active.
 
 Record every lane and every roster skill as `active` or
 `not applicable: <reason>`.
@@ -122,28 +123,40 @@ Record every lane and every roster skill as `active` or
 
 Follow `superpowers:dispatching-parallel-agents`: lanes 5.1 to 5.12 are
 independent, so run them as parallel subagents when the host supports it. Give
-each subagent the repository root, its lane section verbatim, the roster rules
-for loading skills, this skill's directory (the roster looks beside it), its
-artifact paths, and the read-only rule. Collect each lane's output into
-`.scanner-report-artifacts/` before section 6. Then run section 9, also before
-section 6: its trial findings need that validation and the report lists its
-output.
+each subagent:
+
+- The repository root, its lane section verbatim, and its artifact paths.
+- The roster's rules for loading skills and this skill's directory (the roster
+  looks beside it).
+- What section 4 found active for it: stack profiles, or conditional skills.
+- What section 3 says to record per tool and how to bootstrap a missing one.
+- Its file scope, from the rules below. The scope overrides "whole repository"
+  or "whole tree" in the lane section.
+- Section 1's rules on source changes, commits, and uploads.
+
+Collect each lane's output into `.scanner-report-artifacts/` before section 6.
+Run lane 5.13 after the others finish, so their load does not distort its
+timings. Then run section 9, also before section 6: its trial findings need that
+validation and the report lists its output.
 
 Scope every whole-tree review (5.4, 5.7, 5.8, 5.10, 5.11, 5.12) to production
 source: skip tests, fixtures, generated code, vendored code, and docs unless the
 lane says otherwise. Record the file list each lane reviewed.
 
-On an incremental run, 5.1 to 5.3 and 5.5 still run on the whole tree: their
-output is not per file. 5.9 reviews the branch's own changes and ignores the
-baseline. Each other lane (5.4, 5.6 to 5.8, 5.10 to 5.12) reads only the
-production files in `changed-files.txt`, plus the callers it needs to judge
-them, but only when the baseline's `lanes_done` names it. A lane the baseline
-did not finish reads the whole tree. So does a conditional skill inside a lane
-(5.10 to 5.12) that the baseline's `lanes_done` does not name, even when the
-lane has no changed files. When a lane the baseline finished has no changed
-files and no such skill ran in it, record it as
-`not applicable: unchanged since <baseline commit>`; a lane where one ran is
-active. A request for a full review overrides this and makes the run a full run.
+On an incremental run, 5.1 to 5.3, 5.5 and 5.13 still run on the whole tree:
+their output is not per file. 5.9 reviews the branch's own changes and ignores
+the baseline. For each other lane (5.4, 5.6 to 5.8, 5.10 to 5.12), the
+baseline's `lanes_done` sets the scope:
+
+- Lane not named: it reads the whole tree.
+- Lane named: it reads only the production files in `changed-files.txt`, plus
+  the callers it needs to judge them.
+- Lane named, but not an active conditional skill inside it (5.10 to 5.12): that
+  skill reads the whole tree, even when the lane has no changed files.
+- Lane named, no changed files, and no such skill to run: record the lane as
+  `not applicable: unchanged since <baseline commit>`.
+
+A request for a full review overrides this and makes the run a full run.
 
 ### 5.1 Stack-profile lanes
 
@@ -269,9 +282,10 @@ git grep -nE '(#|//|/[*]) ?(shortcut|ponytail):'
 Save the ledger to `.scanner-report-artifacts/ponytail-debt.md`. Report the
 marker count, the `no-trigger` count, and the ledger grouped by file.
 
-Ponytail Audit treats a marked shortcut as a decision, not a finding. Promote a
-ledger row to a candidate finding only when the load assumed in 5.4 already
-crosses the ceiling the comment names; validate it in section 6.
+Ponytail Audit treats a marked shortcut as a decision, not a finding. Once lane
+5.4 has also finished, the dispatching agent promotes a ledger row to a
+candidate finding only when the load assumed in 5.4 already crosses the ceiling
+the comment names, and validates it in section 6.
 
 ### 5.6 Accessibility (conditional)
 
@@ -301,8 +315,9 @@ and ADRs).
 Save the candidates to `.scanner-report-artifacts/architecture.md`. Each
 candidate has files, problem, solution, benefits in locality and leverage, the
 deletion-test result, and a strength of `Strong`, `Worth exploring`, or
-`Speculative`. Cross-reference each candidate with Graphify god nodes and
-low-cohesion communities from 5.3, and state where they agree or disagree.
+`Speculative`. Once lane 5.3 has also finished, the dispatching agent
+cross-references each candidate with its god nodes and low-cohesion communities,
+and states where they agree or disagree.
 
 Candidates are advisory and get no operational severity unless independent
 validated evidence establishes actual risk.
@@ -362,17 +377,18 @@ Run only when the roster's UI predicate holds. Review the UI source with:
 - `ask-sonner`, when the Sonner predicate holds: toast setup and usage.
 
 Static source review only. Save to
-`.scanner-report-artifacts/frontend-design.md` grouped by skill. Findings are
-advisory unless they break a user workflow, such as a mobile input that zooms
-the page on focus or an error state with no message; those enter section 6.
+`.scanner-report-artifacts/frontend-design.md` grouped by skill. Findings get
+severity `Advisory` in section 6 unless they break a user workflow, such as a
+mobile input that zooms the page on focus or an error state with no message;
+those are ranked there.
 
 ### 5.11 Motion (conditional)
 
 Run only when the roster's Motion predicate holds.
 
 Use `improve-animations` as the driver: its survey and prioritized audit, read
-only. Write its implementation plans to `.scanner-report-artifacts/motion/`,
-never to the repository. Apply as rubrics:
+only. Write its implementation plans to `.scanner-report-artifacts/motion/`
+instead of the skill's `plans/`. Apply as rubrics:
 
 - `review-animations`: craft bar for existing motion.
 - `animation-performance`: non-composited properties, main-thread animation,
@@ -384,7 +400,8 @@ never to the repository. Apply as rubrics:
 - `animate-expo`, when the Expo predicate holds.
 
 Missing `prefers-reduced-motion` handling and frame-dropping animation on a
-critical path enter section 6. The rest stays in the Motion tab as advisory.
+critical path are ranked in section 6. The rest gets severity `Advisory` there
+and is shown in the Motion tab.
 
 ### 5.12 Language rubrics (conditional)
 
@@ -393,8 +410,57 @@ Review production code with the language skill whose predicate holds:
 - `write-swift` (Swift): data-race safety, concurrency, retain cycles, API
   design.
 
-Findings enter section 6. Add a rubric here when a new language skill is
-installed.
+Findings enter section 6.
+
+### 5.13 Runtime hotspots (conditional)
+
+Run only when the roster's Workload predicate holds. `fast-anything scan` runs
+the program under a profiler and measures each function's share of the run.
+
+Read `locked.rev`, build that revision, and record the version. A first build
+compiles Rust and can take 15 minutes, so run it in the background:
+
+```bash
+nix flake metadata github:jakob1379/fast-anything-flake --json
+nix build --no-link --print-out-paths github:jakob1379/fast-anything-flake/<locked.rev>
+<out path>/bin/fast-anything --version
+```
+
+This lane executes repository code, and the tool writes `.fast/` beside it, so
+profile a copy of `HEAD` in the temp directory. Run this block in one shell call
+that may take over five minutes:
+
+```bash
+copy=$(mktemp -d)
+git archive HEAD | tar -x -C "$copy"
+timeout 300 <out path>/bin/fast-anything --dir "$copy" --json scan -- <workload command> \
+  > .scanner-report-artifacts/fast-anything.json \
+  2> .scanner-report-artifacts/fast-anything-stderr.txt
+echo "exit status: $?"
+```
+
+`<workload command>` is the documented command that met the Workload predicate,
+as one command without shell operators. When the tool rejects it, retry only
+with a command its error names for the same program; otherwise record the lane
+as failed. Run only `scan`.
+
+Exit status: 0 means the scan finished, 124 means the timeout, and anything else
+is a failure that stderr explains. Success check: `fast-anything.json` parses
+and has a `hotspots` array. An empty array is inconclusive: no time was
+attributed to the repository's own functions. On a non-zero exit, delete the
+file, since it is empty.
+
+Extract `wall_seconds`, `notes`, and each hotspot's `id`, `file`, `line`,
+`share`, `self_share` and `calls`. Sort by `share`: the tool's own order favours
+functions that could move to Rust.
+
+A hotspot is a lead: it enters section 6 only when its source shows avoidable
+work, such as a quadratic loop or a repeated parse. Report the rest as the
+ranking in its tab, with the workload command, since the ranking holds for that
+workload only. With uncommitted edits in the tree, say that it describes `HEAD`.
+
+Provenance: written 2026-12-04 from the source of fast-anything 0.9.2.
+Unverified: no scan has run yet.
 
 ## 6. Validate and reconcile findings
 
@@ -415,8 +481,9 @@ For every proposed High finding:
 - Assign high, medium, or low confidence.
 - Require a plausible trigger and impact; do not promote hypothetical danger.
 
-Validate representative Medium findings similarly. Mark unsupported claims as
-noise, false positives, or `needs evidence`.
+Validate representative Medium findings similarly. Classify an unsupported claim
+as `noise` or `false positive`; when evidence could still settle it, classify it
+as `tool-only` and put `needs evidence` in its recommended next action.
 
 Use these severities:
 
@@ -500,7 +567,7 @@ refuses it as a baseline (section 2).
 is complete for this commit, and each conditional skill that ran inside one as
 `<lane>:<skill>` (`5.10:mobile-native`): each one that finished in this run,
 plus each one the baseline finished that had no changed files. Leave out a lane
-that failed, was skipped, or stopped early.
+that failed, stopped early, or was skipped for any other reason.
 
 `locations` lists every affected location and each caller the trigger rests on.
 `impact`, `trigger`, `confidence`, `agreement` and `action` hold the items of
@@ -512,21 +579,23 @@ whatever the rules below would otherwise give it. Drop a `dismissed` finding
 whose file is gone and was not renamed, or whose file changed and no longer
 holds the code it was about. Graphify coupling observations, architecture
 candidates, the lean backlog, the shortcut ledger and advisory design and motion
-findings have severity `Advisory`, since they carry no operational severity; the
-delta counts them like any other finding. On a full run every other status is
-`new`. On an incremental run, drop every baseline finding already `fixed` before
-applying the rules below, as if the baseline never held it: it was reported as
-fixed once, and the same defect found again is `new`. A finding's file is
-changed when its `path` or any file in its `locations` is in
-`changed-files.txt`. Then:
+findings have severity `Advisory`, unless validated evidence gave them an
+operational one; the delta counts them like any other finding.
+
+On a full run every finding that is not `dismissed` is `new`. On an incremental
+run, drop every baseline finding already `fixed` before applying the rules
+below, as if the baseline never held it: it was reported as fixed once, and the
+same defect found again is `new`. A finding's file is changed when its `path` or
+any file in its `locations` is in `changed-files.txt`. Then:
 
 - First, a baseline finding whose file was renamed
   (`git diff --name-status -M <baseline commit>` marks the pair `R`) follows the
   file: put the new path in its id and validate it there. A rename alone makes
   no finding `fixed` or `new`.
 - A baseline finding whose file is unchanged carries over with every recorded
-  field and status `open`, unless a whole-tree tool in this run no longer
-  reports it; then check the source and mark it `fixed` or keep it.
+  field and status `open`, unless a tool in its `lanes` that ran on the whole
+  tree in this run no longer reports it; then check the source and mark it
+  `fixed` or keep it.
 - A baseline finding whose file changed is validated again: `open` when it still
   holds, `fixed` when it does not.
 - A finding whose id is not in the baseline is `new`.
@@ -555,6 +624,7 @@ states its tools' purposes; the always-on and conditional lanes are:
 - Frontend design: design-system consistency, UX copy, interaction polish.
 - Motion: animation craft, performance, and reduced-motion handling.
 - Language rubrics: language-specific correctness and safety.
+- Runtime hotspots: where one real workload spends its time.
 
 Several review lanes are model-driven. Two of them agreeing is weaker evidence
 than a deterministic tool plus a model, and never sufficient alone for High.
@@ -563,11 +633,12 @@ than a deterministic tool plus a model, and never sufficient alone for High.
 
 Create `scanner-aggregate-report.html` as one self-contained HTML document with
 inline CSS and minimal inline JavaScript. Do not use external fonts, scripts,
-CDNs, images, or runtime requests. Keep content readable when JavaScript fails.
+CDNs, images, or runtime requests.
 
 Run the report's prose (summaries, explanations, recommendations) through
-`unslop`; leave quoted evidence, commands, and code untouched. Draw any chart
-following `dataviz`, as inline SVG with no library.
+`unslop`; leave quoted evidence, commands, code, and every string this workflow
+says to state or copy verbatim untouched. Draw any chart following `dataviz`, as
+inline SVG with no library.
 
 Create these tabs, in order, skipping inactive conditional lanes:
 
@@ -585,7 +656,8 @@ Create these tabs, in order, skipping inactive conditional lanes:
 12. Frontend Design
 13. Motion
 14. Language Rubrics
-15. Raw Sources
+15. Runtime Hotspots
+16. Raw Sources
 
 ### Overview
 
@@ -664,7 +736,8 @@ documents; name or link local artifact paths and summarize relevant evidence.
 - Pair `aria-controls`, `aria-labelledby`, and `aria-selected` correctly.
 - Support Left, Right, Home, and End keyboard navigation.
 - Avoid clipped or overlapping text at desktop and mobile widths.
-- Keep all content readable if JavaScript fails.
+- Render every panel visible and let JavaScript hide the inactive ones, so all
+  content stays readable if JavaScript fails.
 
 ## 8. Validate the result
 
@@ -680,18 +753,22 @@ Run all applicable checks:
    `html.parser`.
 3. Verify all tab IDs, panel IDs, `aria-controls`, and `aria-labelledby` values
    are unique and paired.
-4. Search for stale SHAs (the baseline commit in the delta line is not one), old
-   dates, removed paths, placeholder scores, `TODO`, `TBD`, and sample data.
+4. Search for stale SHAs, old dates, removed paths, placeholder scores, `TODO`,
+   `TBD`, and sample data. The baseline commit, the paths of `fixed` findings,
+   and text quoted from source are expected hits.
 5. Confirm a tab exists for every active lane, the Overview lists every inactive
    lane with its reason, and the skill coverage table has a row for every roster
    skill.
-6. Confirm source locations refer to the current commit.
+6. Confirm the source locations of every finding that is not `fixed` refer to
+   the current commit.
 7. Confirm no secret, token, credential, or sensitive environment value appears.
 8. Confirm the report has no external network dependency.
 9. If browser preview is available, smoke-test all tabs, keyboard navigation,
    desktop layout, mobile layout, and clipping/overlap. Do not claim browser
    validation when unavailable.
-10. Run `git status --short --branch`.
+10. Run `git status --short --branch` and confirm that, compared with section 2
+    step 6, the only new entries are the report, `.scanner-report-artifacts/`,
+    and scanner state.
 
 ## 9. Propose stack-profile updates
 
@@ -735,12 +812,14 @@ Return a concise summary containing:
 - The most important validated findings.
 - Detected stacks, active lanes, and successful and failed tools.
 - Whether this is a full or an incremental run, with the delta counts, and the
-  path of `findings.json` to hand the next run as its baseline.
+  path of `findings.json`, to place at `.scanner-report-artifacts/baseline.json`
+  for the next run.
 - Validation performed.
 - Browser-preview limitations.
 - Proposed stack profiles, each with its path and the promote step: copy it to
   `~/.config/home-manager/dotfiles/skills/aggregate-code-quality-report/references/stacks/`
-  and rebuild home-manager.
+  and rebuild home-manager. For a `<stack>.feedback.md`, the promote step is to
+  apply its corrections to the existing `<stack>.md` there, then rebuild.
 - Generated files shown by final Git status.
 
 Do not dump every scanner finding into chat; the HTML report is the detailed

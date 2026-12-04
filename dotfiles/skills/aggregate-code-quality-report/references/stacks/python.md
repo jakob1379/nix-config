@@ -42,8 +42,8 @@ Run:
 uv run --no-project --with pyscn pyscn analyze --html --no-open src/
 ```
 
-If `src/` does not exist, record the scanner as unavailable for the requested
-production target rather than substituting an unrelated tree without disclosure.
+If `src/` does not exist, skip the run and record the scanner as unavailable for
+the requested production target.
 
 Locate the report created by this exact run under
 `.pyscn/reports/analyze_*.html`; do not select an older report. Copy it to
@@ -62,9 +62,9 @@ uv run --no-project --with ai-slop-detector slop-detector src/ \
   > .scanner-report-artifacts/slop-detector.json
 ```
 
-Capture stderr separately. If `src/` is absent, disclose the limitation rather
-than silently changing scope. Confirm JSON parseability before using project
-status, file counts, deficit scores, hotspot priorities, logic density,
+Capture stderr separately. If `src/` is absent, skip the run and record the
+scanner as unavailable, as for PySCN. Confirm JSON parseability before using
+project status, file counts, deficit scores, hotspot priorities, logic density,
 dependency usage, coverage/churn context, or warning details.
 
 ## Provenance
