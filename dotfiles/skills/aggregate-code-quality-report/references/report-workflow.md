@@ -437,7 +437,7 @@ minutes:
 ```bash
 work=$(mktemp -d)
 echo "$work"
-git clone -q . "$work/repo"
+git clone -q --no-local . "$work/repo"
 mkdir "$work/home"
 timeout 300 <bubblewrap path>/bin/bwrap --unshare-all --die-with-parent --clearenv \
   --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run \
