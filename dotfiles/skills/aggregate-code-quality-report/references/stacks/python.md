@@ -18,6 +18,10 @@ Keep `--no-project` on every command: without it `uv run` creates `.venv` and
 writes `uv.lock` in the scanned repository. Skylos then traces only the tests
 that import without the project's dependencies.
 
+Version rule: take each tool's newest release from
+`https://pypi.org/pypi/<package>/json` (`.info.version`), pin it as
+`--with <package>==<version>`, and record it.
+
 ## Skylos
 
 Run the equivalent of:
@@ -32,7 +36,12 @@ uv run --no-project --with skylos skylos --trace -a src scripts profiles \
 
 Adapt only for production targets that do not exist or for the executable
 bootstrap method. Capture stdout and stderr. Never enable uploads or
-external-LLM analysis.
+external-LLM analysis. `-a` looks up the dependencies' advisories at
+`api.osv.dev`, so that host must be reachable.
+
+Exit status: 0 means the scan completed, with or without findings; 2 means a
+required analysis did not finish, for example when `api.osv.dev` is blocked.
+Success check: exit 0, and `skylos.json` parses with an empty `analysis_errors`.
 
 ## PySCN
 
@@ -51,6 +60,9 @@ Locate the report created by this exact run under
 terminal output. Use an HTML parser where practical to extract scores,
 complexity, duplication, clone groups, hotspots, and architecture observations.
 
+Exit status: 0 means the analysis completed. Success check: this run wrote a new
+report that counts the files in `src/`.
+
 ## Slop Detector
 
 Run:
@@ -59,6 +71,7 @@ Run:
 uv run --no-project --with ai-slop-detector slop-detector src/ \
   --json \
   --no-history \
+  --read-only \
   > .scanner-report-artifacts/slop-detector.json
 ```
 
@@ -67,10 +80,15 @@ than silently changing scope. Confirm JSON parseability before using project
 status, file counts, deficit scores, hotspot priorities, logic density,
 dependency usage, coverage/churn context, or warning details.
 
+Without `--read-only` the tool writes a database under the home directory. When
+it cannot, it analyzes no files, and still exits 0 with `overall_status` set to
+`clean`.
+
+Exit status: 0 means the run ended, even when it analyzed nothing. Success
+check: `total_files` is above 0.
+
 ## Provenance
 
-shortcut: these commands moved here from the old workflow and have not run
-since. They lack the version rule, exit-status meaning and success check the
-template asks for; the first run against a Python repository writes them to
-`.scanner-report-artifacts/proposed-stacks/python.feedback.md` (workflow section
-9).
+Tested 2026-12-04 on jakob1379/Roskilde-tunes@5c2046e with Skylos 5.10.0, PySCN
+1.33.4 and ai-slop-detector 3.21.0. Unverified: the exit status of PySCN and
+Slop Detector on a failed run, and Skylos `--trace` on a repository with tests.
