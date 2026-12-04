@@ -6,8 +6,9 @@
 }:
 let
   cfg = config.programs.terma;
+  relayToken = "${config.xdg.stateHome}/terma/relay/token";
   otelHeadersHelper = pkgs.writeShellScript "terma-otel-headers" ''
-    printf '{"Authorization": "Bearer %s"}' "$(< ${lib.escapeShellArg "${config.xdg.stateHome}/terma/relay/token"})"
+    printf '{"Authorization": "Bearer %s"}' "$(< ${lib.escapeShellArg relayToken})"
   '';
 in
 {
@@ -51,6 +52,11 @@ in
         RestartSec = 5;
         TimeoutStopSec = 180;
       };
+      Install.WantedBy = [ "default.target" ];
+    };
+    systemd.user.paths.terma-relay = lib.mkIf cfg.enableClaudeCodeIntegration {
+      Unit.Description = "Start the terma relay after sign-in";
+      Path.PathChanged = relayToken;
       Install.WantedBy = [ "default.target" ];
     };
   };
