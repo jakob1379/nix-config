@@ -41,8 +41,10 @@
     "netbird"
   ];
 
+  nixpkgs.overlays = [ (import ../../../overlays/bluez.nix) ];
   hardware.bluetooth = {
     enable = true;
+    package = pkgs.bluez-close-reject;
     powerOnBoot = false;
     # package = pkgs.pulseaudioFull;
     settings.General.Experimental = true;
