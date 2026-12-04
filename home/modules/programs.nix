@@ -264,7 +264,7 @@ in
             };
             statusLine = {
               type = "command";
-              command = "bash ~/.claude/statusline-command.sh";
+              command = config.programs.terma.statusLineRenderer;
             };
           };
         };

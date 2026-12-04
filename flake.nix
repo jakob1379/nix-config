@@ -85,6 +85,10 @@
       url = "github:obra/superpowers";
       flake = false;
     };
+    terma-tap-src = {
+      url = "github:miradorlabs/homebrew-tap";
+      flake = false;
+    };
     vicinae-extensions = {
       url = "github:vicinaehq/extensions";
       inputs.nixpkgs.follows = "nixpkgs";

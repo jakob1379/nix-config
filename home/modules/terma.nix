@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -16,10 +17,15 @@ in
     enable = lib.mkEnableOption "terma";
     package = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.callPackage ../../pkgs/terma/package.nix { };
+      default = pkgs.callPackage ../../pkgs/terma/package.nix { inherit (inputs) terma-tap-src; };
     };
     enableClaudeCodeIntegration = lib.mkEnableOption "terma hooks in Claude Code" // {
       default = config.programs.claude-code.enable;
+    };
+    statusLineRenderer = lib.mkOption {
+      type = lib.types.str;
+      default = "bash ~/.claude/statusline-command.sh";
+      description = "Claude Code status line command that terma wraps to capture plan usage.";
     };
   };
 
@@ -29,6 +35,7 @@ in
       plugins.terma = "${cfg.package}/share/claude-code/plugins/terma";
       settings = {
         otelHeadersHelper = "${otelHeadersHelper}";
+        statusLine.command = lib.mkForce "command -v terma >/dev/null 2>&1 && exec terma hook statusline || exec /bin/sh -c ${lib.escapeShellArg cfg.statusLineRenderer}";
         env = {
           CLAUDE_CODE_ENABLE_TELEMETRY = "1";
           CLAUDE_CODE_ENHANCED_TELEMETRY_BETA = "1";
@@ -41,6 +48,14 @@ in
           OTEL_LOG_ASSISTANT_RESPONSES = "1";
           OTEL_LOG_TOOL_DETAILS = "1";
           OTEL_LOG_TOOL_CONTENT = "1";
+        };
+      };
+    };
+    xdg.configFile."terma/setup/claude-statusline.json" = lib.mkIf cfg.enableClaudeCodeIntegration {
+      text = builtins.toJSON {
+        "${config.home.homeDirectory}/.claude/settings.json".previous = {
+          type = "command";
+          command = cfg.statusLineRenderer;
         };
       };
     };

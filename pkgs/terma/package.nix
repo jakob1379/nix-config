@@ -1,26 +1,25 @@
 {
+  lib,
   stdenvNoCC,
   fetchurl,
+  terma-tap-src,
 }:
 let
-  assets = {
-    x86_64-linux = {
-      name = "Linux_x86_64";
-      hash = "sha256-7aV8/HEWVUMavIFqV3hvbnFq08QG3A7vSmYQubInsLs=";
-    };
-    aarch64-linux = {
-      name = "Linux_arm64";
-      hash = "sha256-AKoxhL2wGddDsObgFHnYnsnVygw1ySwJWb5m5AxTfTc=";
-    };
-  };
-  asset = assets.${stdenvNoCC.hostPlatform.system};
+  cask = builtins.readFile "${terma-tap-src}/Casks/terma.rb";
+  field = regex: lib.head (builtins.match ".*${regex}.*" cask);
+  asset =
+    {
+      x86_64-linux = "terma_Linux_x86_64.tar.gz";
+      aarch64-linux = "terma_Linux_arm64.tar.gz";
+    }
+    .${stdenvNoCC.hostPlatform.system};
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "terma";
-  version = "0.3.2";
+  version = field ''version "([^"]+)"'';
   src = fetchurl {
-    url = "https://github.com/miradorlabs/terma-cli/releases/download/v${finalAttrs.version}/terma_${asset.name}.tar.gz";
-    inherit (asset) hash;
+    url = "https://github.com/miradorlabs/terma-cli/releases/download/v${finalAttrs.version}/${asset}";
+    sha256 = field ''sha256 "([0-9a-f]+)"[[:space:]]+url "[^"]*/${asset}"'';
   };
   sourceRoot = ".";
   installPhase = ''
