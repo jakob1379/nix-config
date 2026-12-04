@@ -6,6 +6,9 @@
 }:
 let
   cfg = config.programs.terma;
+  otelHeadersHelper = pkgs.writeShellScript "terma-otel-headers" ''
+    printf '{"Authorization": "Bearer %s"}' "$(< ${lib.escapeShellArg "${config.xdg.stateHome}/terma/relay/token"})"
+  '';
 in
 {
   options.programs.terma = {
@@ -21,8 +24,34 @@ in
 
   config = lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
-    programs.claude-code.plugins = lib.mkIf cfg.enableClaudeCodeIntegration {
-      terma = "${cfg.package}/share/claude-code/plugins/terma";
+    programs.claude-code = lib.mkIf cfg.enableClaudeCodeIntegration {
+      plugins.terma = "${cfg.package}/share/claude-code/plugins/terma";
+      settings = {
+        otelHeadersHelper = "${otelHeadersHelper}";
+        env = {
+          CLAUDE_CODE_ENABLE_TELEMETRY = "1";
+          CLAUDE_CODE_ENHANCED_TELEMETRY_BETA = "1";
+          OTEL_TRACES_EXPORTER = "otlp";
+          OTEL_LOGS_EXPORTER = "otlp";
+          OTEL_METRICS_EXPORTER = "otlp";
+          OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf";
+          OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:43180";
+          OTEL_LOG_USER_PROMPTS = "1";
+          OTEL_LOG_ASSISTANT_RESPONSES = "1";
+          OTEL_LOG_TOOL_DETAILS = "1";
+          OTEL_LOG_TOOL_CONTENT = "1";
+        };
+      };
+    };
+    systemd.user.services.terma-relay = lib.mkIf cfg.enableClaudeCodeIntegration {
+      Unit.Description = "terma local OTLP relay";
+      Service = {
+        ExecStart = "${lib.getExe' cfg.package "terma"} relay run --service --idle 0 --quiet";
+        Restart = "on-failure";
+        RestartSec = 5;
+        TimeoutStopSec = 180;
+      };
+      Install.WantedBy = [ "default.target" ];
     };
   };
 }
