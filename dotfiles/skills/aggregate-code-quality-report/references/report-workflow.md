@@ -430,21 +430,22 @@ nix build --no-link --print-out-paths nixpkgs#bubblewrap
 ```
 
 This lane executes repository code, so it profiles a clone of `HEAD` inside
-bubblewrap: no network, no inherited environment, and no writes outside the
-clone's directory. Run this block in one shell call that may take over five
-minutes:
+bubblewrap: no network, no inherited environment, and no files but the clone,
+the Nix store and system programs. Run this block in one shell call that may
+take over five minutes:
 
 ```bash
 work=$(mktemp -d)
 echo "$work"
 git clone -q --no-local . "$work/repo"
 mkdir "$work/home"
+path=$(echo "$PATH" | tr : '\n' | xargs -d '\n' realpath -eq | paste -sd:)
 timeout 300 <bubblewrap path>/bin/bwrap --unshare-all --die-with-parent --clearenv \
-  --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run \
-  --ro-bind-try /run/current-system /run/current-system \
-  --tmpfs /nix/var/nix/daemon-socket \
+  --ro-bind /nix/store /nix/store --ro-bind-try /usr /usr --ro-bind-try /bin /bin \
+  --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
+  --dev /dev --proc /proc --tmpfs /tmp \
   --bind "$work" "$work" --chdir "$work/repo" \
-  --setenv HOME "$work/home" --setenv PATH "$PATH" \
+  --setenv HOME "$work/home" --setenv PATH "$path" \
   <out path>/bin/fast-anything --json scan -- <workload command> \
   > .scanner-report-artifacts/fast-anything.json \
   2> .scanner-report-artifacts/fast-anything-stderr.txt
