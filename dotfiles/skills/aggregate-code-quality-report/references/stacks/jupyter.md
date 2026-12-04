@@ -90,14 +90,16 @@ inside that cell), and the `message`. Report locations as
 
 Triage: validate every `F` (Pyflakes: undefined names, unused imports and
 variables) and every `invalid-syntax`/`E9` finding against the cell source; an
-undefined name can be defined in an earlier cell that Ruff did see, so check
-cell order. Validate the same way every `RUF008` (mutable dataclass default, a
-`ValueError` when the cell runs), `RUF009` (call in a dataclass default) and
-`RUF016` (indexing with a non-integer key, a `TypeError`), and any other finding
-whose message describes a runtime error. Treat `UP`, `I`, `PIE`, `SIM`, `FURB`,
-`PLC` and `PLR` as Low style. For any other `RUF` code, read the rule's
-documentation and treat it as Low only when the rule is about style. `W605`
-(invalid escape sequence) is Low unless the string is not meant for LaTeX.
+undefined name is a false positive only when a `%run` target or a cell whose
+magic Ruff does not know defines it earlier. One defined only in a later cell is
+a real ordering bug. Validate the same way every `RUF008` (mutable dataclass
+default, a `ValueError` when the cell runs), `RUF009` (call in a dataclass
+default) and `RUF016` (indexing with a non-integer key, a `TypeError`), and any
+other finding whose message describes a runtime error. Treat `UP`, `I`, `PIE`,
+`SIM`, `FURB`, `PLC` and `PLR` as Low style. For any other `RUF` code, read the
+rule's documentation and treat it as Low only when the rule is about style.
+`W605` (invalid escape sequence) is Low unless the string is not meant for
+LaTeX.
 
 Known noise: with `--isolated`, Ruff's default rule set includes the pyupgrade
 (`UP031`, `UP032`), isort (`I001`) and Ruff (`RUF059`) rules, which made up most
