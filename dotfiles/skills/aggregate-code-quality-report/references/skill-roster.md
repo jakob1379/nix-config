@@ -52,11 +52,11 @@ of workflow section 4.
 - **Sonner**: a `package.json` depends on `sonner`.
 - **Swift**: a tracked `.swift` file.
 - **Branch delta**: the current branch has commits not in `origin/main`.
-- **Workload**: the repository documents a command that runs its own Python,
-  JavaScript, TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, C# or R program
-  and exits by itself. In a fresh clone it works without a separate install
-  step, credentials, or network services, and changes nothing outside its
-  directory. A test suite is not a workload.
+- **Workload**: the repository documents a single command, without shell
+  operators, that runs its own Python, JavaScript, TypeScript, Ruby, Java,
+  Kotlin, Go, PHP, C, C++, C# or R program and exits by itself. In a fresh clone
+  it works without a separate install step, credentials, or network services,
+  and changes nothing outside its directory. A test suite is not a workload.
 
 ## Lanes and roles
 

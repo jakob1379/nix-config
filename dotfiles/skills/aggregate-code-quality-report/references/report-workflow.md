@@ -427,22 +427,28 @@ nix build --no-link --print-out-paths github:jakob1379/fast-anything-flake/<lock
 ```
 
 This lane executes repository code, and the tool writes `.fast/` beside it, so
-profile a copy of `HEAD` in the temp directory. Run this block in one shell call
-that may take over five minutes:
+profile a clone of `HEAD` in the temp directory, without the caller's
+environment variables and home directory. The workload still has network access.
+Run this block in one shell call that may take over five minutes:
 
 ```bash
-copy=$(mktemp -d)
-git archive HEAD | tar -x -C "$copy"
-timeout 300 <out path>/bin/fast-anything --dir "$copy" --json scan -- <workload command> \
+work=$(mktemp -d)
+echo "$work"
+git clone -q . "$work/repo"
+mkdir "$work/home"
+timeout 300 env -i HOME="$work/home" PATH="$PATH" \
+  <out path>/bin/fast-anything --dir "$work/repo" --json scan -- <workload command> \
   > .scanner-report-artifacts/fast-anything.json \
   2> .scanner-report-artifacts/fast-anything-stderr.txt
 echo "exit status: $?"
 ```
 
-`<workload command>` is the documented command that met the Workload predicate,
-as one command without shell operators. When the tool rejects it, retry only
-with a command its error names for the same program; otherwise record the lane
-as failed. Run only `scan`.
+Afterwards, whatever the exit status, delete the directory the block printed, by
+its literal path. If the host refuses, name it in the limitations.
+
+`<workload command>` is the documented command that met the Workload predicate.
+When the tool rejects it, retry only with a command its error names for the same
+program; otherwise record the lane as failed. Run only `scan`.
 
 Exit status: 0 means the scan finished, 124 means the timeout, and anything else
 is a failure that stderr explains. Success check: `fast-anything.json` parses
