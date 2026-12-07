@@ -60,6 +60,14 @@ The report is read at a glance first and in depth second.
   menu opens on hover after a short delay, stays open while the pointer crosses
   into it, and a click pins it; touch and keyboard open it on press.
 
+Tables sort where sorting means something: a table with three or more rows gets
+a sort button on each column whose values differ and whose median value is at
+most 60 characters, so prose columns stay put. Numbers, including `1,200`, and
+references such as `#12` or `!7` sort numerically; a cell can carry its own sort
+key, so an MR's state sorts by verdict and then distance from main, and a
+findings column sorts by count. Rows with equal keys keep the order the reader
+last saw, so sorting one column after another refines the first sort.
+
 Everything a reader can point at leads somewhere: a count or an area filters the
 list; a tracker tile opens its issue group; a lane chip, a tool name, or a
 "Reported by" lane opens that lane's tab; a related-finding link opens, expands

@@ -401,6 +401,62 @@ class RenderReport(unittest.TestCase):
             self.assertIn("3 open</span>", menu)
             self.assertNotIn('id="tab-raw"', menu)
 
+    def test_tables_are_sortable_only_where_it_means_something(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = write_fixture(Path(tmp))
+            doc = json.loads((a / "findings.json").read_text())
+            ctx = json.loads((a / "report-context.json").read_text())
+            report = render_report.Report(a, ctx, doc)
+            prose = "A long explanation that nobody would sort by, because it is a sentence."
+            html = report.table(
+                ["Rule", "Count", "Why"],
+                [
+                    ["SKY-1", "12", prose + " One."],
+                    ["SKY-2", "3", prose + " Two."],
+                    ["SKY-3", "40", prose + " Three."],
+                ],
+            )
+            self.assertIn("<table class=sortable>", html)
+            self.assertIn(
+                'aria-sort=none data-type="text"><button type=button class=sortbtn>Rule',
+                html,
+            )
+            self.assertIn(
+                'aria-sort=none data-type="num"><button type=button class=sortbtn>Count',
+                html,
+            )
+            self.assertIn("<th scope=col>Why</th>", html)
+            self.assertIn('<td data-sort="40">40</td>', html)
+            small = report.table(["Rule", "Count"], [["SKY-1", "1"], ["SKY-2", "2"]])
+            self.assertNotIn("sortbtn", small)
+            mixed = report.table(
+                ["Size", "Date", "Issues"],
+                [
+                    ["1,200", "2024-11-02", "#12, #14"],
+                    ["999", "2024-05-01", "#3"],
+                    ["40", "2025-01-03", "#7"],
+                ],
+            )
+            self.assertIn(
+                'data-type="num"><button type=button class=sortbtn>Size', mixed
+            )
+            self.assertIn(
+                'data-type="text"><button type=button class=sortbtn>Date', mixed
+            )
+            self.assertIn(
+                'data-type="num"><button type=button class=sortbtn>Issues', mixed
+            )
+            self.assertIn('<td data-sort="12">', mixed)
+            self.assertIn('<td data-sort="1200">1,200</td>', mixed)
+            fullwidth = report.table(["N"], [["\uff11\uff12"], ["\uff13"], ["\uff17"]])
+            self.assertIn('data-type="text"', fullwidth)
+            even = report.table(["Note"], [["a"], ["b"], ["x" * 100], ["y" * 100]])
+            self.assertIn("sortbtn", even)
+            wide = report.table(
+                ["Rule", "Count"], [["A", "1", "#12"], ["B", "2"], ["C", "3"]]
+            )
+            self.assertIn('<td data-sort="#12">', wide)
+
 
 class CheckRejects(unittest.TestCase):
     """Each structural problem --check promises to catch, planted in a good report."""
