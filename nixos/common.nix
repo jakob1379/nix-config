@@ -209,6 +209,9 @@
       ProtectHome = "read-only";
       CapabilityBoundingSet = "CAP_DAC_READ_SEARCH";
       NoNewPrivileges = true;
+      ProtectKernelTunables = true;
+      ProtectControlGroups = true;
+      ProtectKernelLogs = true;
     };
     script = ''
       exec ${config.services.clamav.package}/bin/clamscan ${
