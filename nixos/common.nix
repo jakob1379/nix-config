@@ -224,6 +224,7 @@
             "--cross-fs=no"
           ]
           ++ map (re: "--exclude-dir=${re}") [
+            "^/home/[^/]+/((dropbox|gdrive|gphotos|mega)-private|onedrive-[^/]*)$"
             "^/home/[^/]+/[.](cache|android|docker|pub-cache|dspy_cache|texlive[^/]*)$"
             "^/home/[^/]+/[.]local/share/(Trash|Steam)$"
             "^/home/[^/]+/[.]var/app/[^/]+/cache$"
