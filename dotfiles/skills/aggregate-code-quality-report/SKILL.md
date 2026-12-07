@@ -42,7 +42,7 @@ signals, and rank real risks without modifying production code.
 9. Draft stack-profile proposals for unprofiled stacks and broken profiles under
    `.scanner-report-artifacts/proposed-stacks/`, before findings are reconciled.
 10. Generate the detailed offline report at `scanner-aggregate-report.html` with
-    `scripts/render_report.py`, as
+    `<skill dir>/scripts/render_report.py`, as
     [references/report-design.md](references/report-design.md) defines, and
     fresh supporting evidence under `.scanner-report-artifacts/`, with the
     reconciled findings as `findings.json`.

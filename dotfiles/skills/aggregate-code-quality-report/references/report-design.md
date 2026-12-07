@@ -7,14 +7,18 @@ design in the script, so every run looks the same.
 
 ```bash
 python3 <skill dir>/scripts/render_report.py --check
-python3 -m unittest <skill dir>/scripts/test_render_report.py
+python3 <skill dir>/scripts/test_render_report.py
 ```
 
+Run both from the repository root: the renderer refuses an `--artifacts` or
+`--out` path outside the working directory, reads lane artifacts and the tracker
+export only from inside `--artifacts`, and links only `http` and `https` URLs.
+
 `--check` exits 1 when the rendered report fails a structural check: a duplicate
-id, an unpaired tab, an external resource, a link to a finding or tab that does
-not exist, counts that differ from `findings.json`, a finding status the report
-does not show, CSS motion outside the reduced-motion block, or an analysis
-reference it cannot find. It does not run the page: the script's own
+id, a menu item without its panel, an external resource, a link to a finding or
+tab that does not exist, counts that differ from `findings.json`, a finding
+status the report does not show, CSS motion outside the reduced-motion block, or
+an analysis reference it cannot find. It does not run the page: the script's own
 reduced-motion check and the layout still need a browser to verify.
 
 ## What the reader sees
@@ -22,13 +26,17 @@ reduced-motion check and the layout still need a browser to verify.
 The report is read at a glance first and in depth second.
 
 - **Overview.** One headline sentence with the consequence of the worst
-  findings, the four severity counts, a map of where the findings sit, the top
-  five findings to fix first, issue-tracker health, and scanner coverage. Run
-  details, limitations, lane versions and skill coverage sit below, collapsed.
+  findings, the four severity counts, a map of where the findings sit, up to
+  five findings to fix first (High, or Medium when there is no High, or Low when
+  there is neither), issue-tracker health, and scanner coverage. Run details and
+  the baseline sentence follow; limitations, lane versions and skill coverage
+  sit below them, collapsed.
 - **Area map.** The repository's areas in flow order: pipeline stages for a
-  pipeline, layers or subsystems otherwise. Each area shows one dot per finding,
-  coloured by severity. An area with a High finding gets a red marker, a red
-  name, a tinted column and a "N High" badge.
+  pipeline, layers or subsystems otherwise. Each area shows one dot per open
+  High, Medium or Low finding, coloured by severity, and a count of its Advisory
+  findings. Fixed findings and dismissed leads are not on the map. An area with
+  a High finding gets a red marker, a red name, a tinted column and a "N High"
+  badge.
 - **Priority Matrix.** One findings list with the same map as a filter, plus
   filters for severity, issue-tracker status, and text search. Each finding is
   one collapsed line: severity, title, gist, area, first location, and issue.
@@ -63,9 +71,11 @@ Motion marks state changes, plus one draw-in on first load: the tab underline
 slides, panels fade in, disclosures animate their height, filtered rows glide to
 their new place, a selected area draws a rail along the flow up to that area,
 and an opened finding flashes once. On first load the area map draws in left to
-right, once. All of it lives inside
-`@media (prefers-reduced-motion: no-preference)` or behind the script's
-reduced-motion check, so readers who ask for less motion get none.
+right, once. All of it, including the small lift on hover and selection, lives
+inside `@media (prefers-reduced-motion: no-preference)` or behind the script's
+reduced-motion check, so readers who ask for less motion get none. The opened
+finding's highlight still appears for them, without the fade: it is a location
+cue, not motion.
 
 ## Writing the inputs
 
@@ -77,7 +87,9 @@ Each finding in `findings.json` may carry these optional fields for the report:
   the title. Write one for every High finding.
 - `tracker`: the issue match from workflow section 6, as `#<n> (<state>)`, or
   `none` followed by `; related #<n>` when only related issues exist. Omit it
-  when no tracker was read.
+  when no tracker was read: the report then shows the finding as neither tracked
+  nor untracked. The Issues view and the tracker filters appear only when the
+  context's `tracker.export` file exists.
 - `analysis`: the lane write-ups behind the finding, as
   `[{"lane": "<lane name>", "file": "<artifact path>", "ref": "<item>"}]`. The
   `ref` picks one item from the artifact: a heading that starts with it (`"3"`

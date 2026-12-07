@@ -11,6 +11,7 @@ are described in references/report-design.md.
 
 import argparse
 import collections
+import hashlib
 import html
 import json
 import re
@@ -76,7 +77,25 @@ def render_md(lines):
 
 
 def slug(fid):
-    return "f-" + re.sub(r"[^a-z0-9]+", "-", fid.lower()).strip("-")
+    """Readable and unique: a short digest keeps ids that differ only in punctuation apart."""
+    digest = hashlib.sha1(fid.encode("utf-8")).hexdigest()[:8]
+    return "f-" + re.sub(r"[^a-z0-9]+", "-", fid.lower()).strip("-") + "-" + digest
+
+
+def safe_url(url):
+    """Only http and https links reach the page."""
+    return (
+        url
+        if isinstance(url, str) and re.match(r"^https?://", url, re.IGNORECASE)
+        else ""
+    )
+
+
+def inside(root, rel):
+    """Resolve rel under root, or None when it would leave root."""
+    root = Path(root).resolve()
+    path = (root / str(rel)).resolve()
+    return path if path.is_relative_to(root) else None
 
 
 def short_loc(loc):
@@ -103,8 +122,12 @@ class LaneArtifacts:
 
     def lines(self, name):
         if name not in self.cache:
-            p = self.root / name
-            self.cache[name] = p.read_text().splitlines() if p.is_file() else None
+            p = inside(self.root, name)
+            self.cache[name] = (
+                p.read_text(encoding="utf-8").splitlines()
+                if p and p.is_file()
+                else None
+            )
         return self.cache[name]
 
     def block(self, name, ref):
@@ -197,7 +220,7 @@ class Report:
         self.lanes = LaneArtifacts(artifacts)
         areas = list(ctx.get("areas") or [])
         keys = {a["key"] for a in areas}
-        if any(f.get("area") not in keys for f in self.F):
+        if "other" not in keys and any(f.get("area") not in keys for f in self.F):
             areas.append(
                 {"key": "other", "name": "Other", "desc": "Not tied to one area"}
             )
@@ -205,11 +228,12 @@ class Report:
         self.area_name = {a["key"]: a["name"] for a in areas}
         self.issues = {}
         tr = ctx.get("tracker") or {}
-        if tr.get("export") and (artifacts / tr["export"]).is_file():
+        export = inside(artifacts, tr["export"]) if tr.get("export") else None
+        if export and export.is_file():
             self.issues = {
-                int(i["iid"]): i
-                for i in json.loads((artifacts / tr["export"]).read_text())
+                int(i["iid"]): i for i in json.loads(export.read_text(encoding="utf-8"))
             }
+        self.has_tracker = bool(ctx.get("tracker")) and bool(self.issues)
         self.mrs = {
             int(m["iid"]): m
             for m in (ctx.get("merge_requests") or {}).get("rows") or []
@@ -229,16 +253,24 @@ class Report:
     def untracked(self, f):
         return self.tracker(f).lower().startswith("none")
 
+    def tracked(self, f):
+        return bool(self.tracker(f)) and not self.untracked(f)
+
+    def tracked_state(self, f):
+        return "no" if self.untracked(f) else "yes" if self.tracked(f) else "unknown"
+
     def linkify(self, text):
         def sub(m):
             i = self.issues.get(int(m.group(1)))
             if not i:
                 return m.group(0)
+            if not safe_url(i.get("web_url")):
+                return m.group(0)
             return f'<a href="{e(i["web_url"])}" title="{e(i["title"])} ({e(i["state"])})">#{m.group(1)}</a>'
 
         def mr(m):
             r = self.mrs.get(int(m.group(1)))
-            if not r or not r.get("url"):
+            if not r or not safe_url(r.get("url")):
                 return m.group(0)
             return f'<a href="{e(r["url"])}" title="{e(r["title"])}">!{m.group(1)}</a>'
 
@@ -386,7 +418,7 @@ class Report:
         gist = f"<span class=fgist>{inline(f['gist'])}</span>" if f.get("gist") else ""
         return (
             f'<article{idattr} class="frow sev-{sev.lower()}" data-sev="{sev}" data-stage="{e(ar)}" '
-            f'data-tracked="{"no" if self.untracked(f) else "yes"}" data-mr="{self.mr_kind(f)}" data-q="{e(q)}"><details><summary>'
+            f'data-tracked="{self.tracked_state(f)}" data-mr="{self.mr_kind(f)}" data-q="{e(q)}"><details><summary>'
             f'<span class="pill p-{sev.lower()}">{sev}</span>'
             f"<span class=ft><span class=ftitle>{inline(f['title'])}</span>{gist}"
             f"<span class=fmeta>{status}<span class=stage-tag>{e(self.area_name[ar])}</span><code>{e(short_loc(f['locations'][0]) if f['locations'] else f['path'])}</code></span></span>"
@@ -424,10 +456,10 @@ class Report:
         )
 
     def artifact(self, name):
-        p = self.A / name
-        if not p.is_file():
+        p = inside(self.A, name)
+        if not p or not p.is_file():
             return f"<p class=muted>{e(name)} was not produced.</p>"
-        return f"<details class=raw><summary>Full lane output: <code>{e(name)}</code></summary><pre>{e(p.read_text())}</pre></details>"
+        return f"<details class=raw><summary>Full lane output: <code>{e(name)}</code></summary><pre>{e(p.read_text(encoding='utf-8'))}</pre></details>"
 
     def pipeline(self, mode):
         n = len(self.areas)
@@ -475,9 +507,11 @@ class Report:
         )
         top = [f for f in self.live if f["severity"] == "High"]
         head = "Fix first"
-        if not top:
-            top = [f for f in self.live if f["severity"] == "Medium"]
-            head = "No High findings. Start with these"
+        for lower in ("Medium", "Low"):
+            if top:
+                break
+            top = [f for f in self.live if f["severity"] == lower]
+            head = f"No {'High' if lower == 'Medium' else 'High or Medium'} findings. Start with these"
         top = top[:5]
         fix = "".join(
             f"<li><details><summary><span class=fx-title>{inline(f['title'])}</span>"
@@ -495,7 +529,7 @@ class Report:
             f"<div class=panel><h3>{head}</h3><ol class=fixfirst>{fix}</ol>"
             f'<p><button type=button class=linkbtn data-goto-sev="{top[0]["severity"]}">Open them in the findings list</button></p></div>'
             if top
-            else "<div class=panel><h3>Fix first</h3><p class=muted>No High or Medium findings.</p></div>"
+            else "<div class=panel><h3>Fix first</h3><p class=muted>No open findings.</p></div>"
         )
         side = []
         tr = ctx.get("tracker")
@@ -620,7 +654,7 @@ class Report:
         tracked = (
             '<div class=seg role=group aria-label="Issue tracker"><button type=button data-tracked-filter=all aria-pressed=true>All</button>'
             "<button type=button data-tracked-filter=no aria-pressed=false>No issue</button><button type=button data-tracked-filter=yes aria-pressed=false>Has issue</button></div>"
-            if self.ctx.get("tracker")
+            if self.has_tracker
             else ""
         )
         if self.mrs:
@@ -708,7 +742,7 @@ class Report:
                 state.append(f"conflicts with main in {len(r['conflicts'])} files")
             title = (
                 f'<a href="{e(r["url"])}">!{int(r["iid"])}</a>'
-                if r.get("url")
+                if safe_url(r.get("url"))
                 else f"!{int(r['iid'])}"
             )
             body.append(
@@ -740,7 +774,7 @@ class Report:
         tr = self.ctx["tracker"]
         ops = [f for f in self.live if f["severity"] != "Advisory"]
         un = [f for f in ops if self.untracked(f)]
-        tracked = [f for f in ops if not self.untracked(f)]
+        tracked = [f for f in ops if self.tracked(f)]
         groups = tr.get("groups") or []
         stats = [
             f'<div class="stat warn"><b>{len(un)}</b><span>findings with no issue</span></div>',
@@ -782,7 +816,12 @@ class Report:
                         desc = (i.get("description") or "")[:600]
                         det += (
                             f"<details class=lane><summary>#{n}: {e(i['title'])}</summary><div class=lanebody>"
-                            f'<p><a href="{e(i["web_url"])}">Open the issue</a>. State {e(i["state"])}, created {e(str(i.get("created", "")))}, updated {e(str(i.get("updated", "")))}. Labels: {e(", ".join(i.get("labels") or []) or "none")}.</p>'
+                            + (
+                                f'<p><a href="{e(i["web_url"])}">Open the issue</a>. '
+                                if safe_url(i.get("web_url"))
+                                else "<p>"
+                            )
+                            + f"State {e(i['state'])}, created {e(str(i.get('created', '')))}, updated {e(str(i.get('updated', '')))}. Labels: {e(', '.join(i.get('labels') or []) or 'none')}.</p>"
                             + (
                                 f"<p>{e(desc)}</p>"
                                 if desc
@@ -947,7 +986,7 @@ class Report:
                 "body": self.matrix(),
             },
         ]
-        if self.ctx.get("tracker"):
+        if self.has_tracker:
             sections.append(
                 {
                     "id": "issues",
@@ -1078,11 +1117,22 @@ def check(html_text, report):
             )
     css = re.search(r"<style>(.*?)</style>", html_text, re.DOTALL).group(1)
     gate = css.find("@media (prefers-reduced-motion:no-preference)")
+    gate_end = -1
+    if gate >= 0:
+        depth = 0
+        for k in range(css.index("{", gate), len(css)):
+            depth += {"{": 1, "}": -1}.get(css[k], 0)
+            if depth == 0:
+                gate_end = k
+                break
     if gate < 0:
         problems.append(
             "the stylesheet has no prefers-reduced-motion: no-preference block"
         )
-    elif any(m.start() < gate for m in re.finditer(r"transition:|animation:", css)):
+    elif any(
+        not gate < m.start() < gate_end
+        for m in re.finditer(r"transition:|animation:", css)
+    ):
         problems.append(
             "CSS motion declared outside the prefers-reduced-motion: no-preference block"
         )
@@ -1168,7 +1218,7 @@ section.sect+section.sect{margin-top:48px}
 .verdict p{color:var(--soft);margin:.6rem 0 0}
 .counts{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
 .count{background:var(--sheet);padding:12px 14px;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
-.count:hover{background:var(--well);transform:translateY(-2px);box-shadow:0 6px 18px -10px rgba(0,0,0,.35);position:relative;z-index:1}
+.count:hover{background:var(--well);box-shadow:0 6px 18px -10px rgba(0,0,0,.35);position:relative;z-index:1}
 .count b{display:block;font:600 2rem/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
 .count span{font-size:13px;color:var(--soft)}
 .c-high b{color:var(--high)}.c-medium b{color:var(--med)}.c-low b{color:var(--low)}.c-advisory b{color:var(--adv)}
@@ -1197,15 +1247,12 @@ section.sect+section.sect{margin-top:48px}
 .ncount{display:flex;flex-direction:column;font-size:11.5px;line-height:1.35;margin-top:2px}
 .t-high{display:inline-block;background:var(--high);color:#fff;border-radius:999px;padding:0 8px;margin:1px auto 2px;font-size:11.5px;font-weight:650}
 .mapnote{font-size:12.5px;color:var(--soft);margin:10px 2px 0}
-.nodebtn:hover,.nodebtn:focus-visible{background:var(--well);transform:translateY(-2px)}
+.nodebtn:hover,.nodebtn:focus-visible{background:var(--well)}
 .worst-high .nodebtn:hover,.worst-high .nodebtn:focus-visible{background:var(--high-wash)}
-.nodebtn:hover .knot,.nodebtn:focus-visible .knot{transform:scale(1.2)}
-.nodebtn:hover .d,.nodebtn:focus-visible .d{transform:scale(1.25)}
 .pipeline:has(.nodebtn:hover) .nodebtn:not(:hover),
 .pipeline:has(.nodebtn[aria-pressed=true]) .nodebtn:not([aria-pressed=true]):not(:hover){opacity:.42}
-.nodebtn[aria-pressed=true]{background:var(--stain-wash);box-shadow:inset 0 0 0 1.5px var(--stain);transform:translateY(-2px)}
+.nodebtn[aria-pressed=true]{background:var(--stain-wash);box-shadow:inset 0 0 0 1.5px var(--stain)}
 .worst-high .nodebtn[aria-pressed=true]{background:var(--high-wash);box-shadow:inset 0 0 0 1.5px var(--high)}
-.nodebtn[aria-pressed=true] .knot{transform:scale(1.25)}
 
 .grid2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;margin-top:20px;align-items:start}
 .panel{background:var(--sheet);border:1px solid var(--rule);border-radius:14px;padding:18px}
@@ -1336,7 +1383,6 @@ ul.plain{padding-left:1.1rem}ul.plain li{margin:.3rem 0;max-width:90ch}
   .pipeline::after{left:21px;top:20px;width:2px;height:calc((100% - 40px) * var(--p,0))}
   .nodebtn{display:grid;grid-template-columns:22px minmax(0,1fr) auto;grid-template-areas:"k n c" "k s c" "k d c";align-items:center;text-align:left;gap:0 12px;padding:8px 10px}
   .knot{grid-area:k}.nname{grid-area:n;margin:0}.ndesc{grid-area:s;min-height:0}.dots{grid-area:d;justify-content:flex-start;max-width:none}.ncount{grid-area:c;text-align:right}
-  .nodebtn:hover,.nodebtn:focus-visible,.nodebtn[aria-pressed=true]{transform:translateX(3px)}
 }
 @media (max-width:640px){
   main{padding:16px 16px 60px}.mast{padding:16px 16px 8px}
@@ -1369,12 +1415,18 @@ ul.plain{padding-left:1.1rem}ul.plain li{margin:.3rem 0;max-width:90ch}
   .pipeline::after{transition:width .5s var(--ease-out),height .5s var(--ease-out),opacity .3s var(--ease-out)}
   .ink{transition:left .34s var(--ease-out),width .34s var(--ease-out)}
   .search:focus{box-shadow:0 0 0 3px var(--stain-wash)}
+  .count:hover{transform:translateY(-2px)}
+  .nodebtn:hover,.nodebtn:focus-visible,.nodebtn[aria-pressed=true]{transform:translateY(-2px)}
+  .nodebtn:hover .knot,.nodebtn:focus-visible .knot{transform:scale(1.2)}
+  .nodebtn:hover .d,.nodebtn:focus-visible .d{transform:scale(1.25)}
+  .nodebtn[aria-pressed=true] .knot{transform:scale(1.25)}
   .pipeline.intro::before{animation:rail .7s var(--ease-in-out) both}
   .pipeline.intro .knot{animation:knot .45s var(--ease-out) both;animation-delay:calc(120ms + var(--i) * 55ms)}
   .pipeline.intro .nname,.pipeline.intro .ndesc,.pipeline.intro .ncount{animation:rise .45s var(--ease-out) both;animation-delay:calc(160ms + var(--i) * 55ms)}
   .pipeline.intro .dots{animation:rise .45s var(--ease-out) both;animation-delay:calc(260ms + var(--i) * 55ms)}
   .pipeline.intro .worst-high .knot{animation:knot .45s var(--ease-out) both,pulse 1.1s var(--ease-out) both;animation-delay:calc(120ms + var(--i) * 55ms),calc(700ms + var(--i) * 40ms)}
 }
+@media (prefers-reduced-motion:no-preference) and (max-width:1000px){.nodebtn:hover,.nodebtn:focus-visible,.nodebtn[aria-pressed=true]{transform:translateX(3px)}}
 @keyframes rail{from{transform:scaleX(0);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
 @keyframes knot{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes rise{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
@@ -1538,17 +1590,23 @@ def main():
         help="validate the rendered report and exit 1 on problems",
     )
     args = ap.parse_args()
+    cwd = Path.cwd()
+    artifacts, out = inside(cwd, args.artifacts), inside(cwd, args.out)
+    if artifacts is None or out is None or out.suffix != ".html":
+        sys.exit(
+            "--artifacts and --out must stay inside the working directory, and --out must end in .html"
+        )
     inputs = {}
     for name in ("findings.json", "report-context.json"):
-        path = args.artifacts / name
+        path = artifacts / name
         try:
-            inputs[name] = json.loads(path.read_text())
+            inputs[name] = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as err:
             sys.exit(f"cannot read {path}: {err}")
     doc, ctx = inputs["findings.json"], inputs["report-context.json"]
-    report = Report(args.artifacts, ctx, doc)
+    report = Report(artifacts, ctx, doc)
     text = report.render()
-    args.out.write_text(text)
+    out.write_text(text, encoding="utf-8")
     print(
         f"wrote {args.out}: "
         + ", ".join(f"{report.cnt[s]} {s}" for s in SEV)

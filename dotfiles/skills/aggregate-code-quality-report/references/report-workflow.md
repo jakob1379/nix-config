@@ -599,11 +599,17 @@ record alone, without reading its source again.
 
 Give every finding the report fields that [report-design.md](report-design.md)
 defines: `area`, `analysis`, `gist` for every High finding, and `tracker` when
-the issue tracker was read. A carried-over finding keeps the ones it has.
+the issue tracker was read. A carried-over finding keeps the ones it has. Its
+`analysis` references point at the earlier run's lane artifacts, which an
+incremental run does not regenerate: copy each referenced file from the earlier
+run into `.scanner-report-artifacts/baseline-lanes/` and point the reference
+there. When the earlier run's artifacts are not available, drop those references
+and say so in the limitations.
 
 When the repository's issue tracker can be read with the host's CLI
-(`gh issue list --state all --json ...` or
-`glab issue list --all --output json`), export every issue once, read-only, to
+(`gh issue list --state all --limit 100000 --json ...` or
+`glab issue list --all --per-page 100 --page <n> --output json` until a page
+comes back short), export every issue once, read-only, to
 `.scanner-report-artifacts/issues.json` in the normalized shape
 [report-design.md](report-design.md) gives. Never create, edit, comment on, or
 close an issue. For each finding that is not `dismissed`, record the issue that
@@ -818,11 +824,13 @@ Run all applicable checks:
 
 1. Parse every generated JSON artifact. In `findings.json`, confirm every id is
    unique, has a category, a path and an anchor, and holds no line number.
-2. Run `render_report.py --check` and quote its result. It parses the report and
-   checks unique ids, menu items paired with their panels, menu buttons paired
-   with their menus, severity counts against the `new` and `open` findings,
-   links to findings and tabs, analysis references, external resources, finding
-   statuses, and that all CSS motion sits behind the reduced-motion block.
+2. Run `python3 <skill dir>/scripts/test_render_report.py`, then
+   `render_report.py --check`, and quote both results. The check parses the
+   report and checks unique ids, menu items paired with their panels, menu
+   buttons paired with their menus, severity counts against the `new` and `open`
+   findings, links to findings and tabs, analysis references, external
+   resources, finding statuses, and that all CSS motion sits behind the
+   reduced-motion block.
 3. Read the check's output in full: a problem it names is a failure, not a
    warning.
 4. Search for stale SHAs, old dates, removed paths, placeholder scores, `TODO`,

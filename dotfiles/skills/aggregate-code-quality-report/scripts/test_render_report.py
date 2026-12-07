@@ -1,8 +1,9 @@
 """End-to-end check of render_report.py on an invented repository.
 
-python3 -m unittest scripts/test_render_report.py
+python3 <skill dir>/scripts/test_render_report.py
 """
 
+import importlib.util
 import json
 import subprocess
 import sys
@@ -11,6 +12,9 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("render_report.py")
+_spec = importlib.util.spec_from_file_location("render_report", SCRIPT)
+render_report = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(render_report)
 
 
 def finding(fid, sev, area, status="new", tracker="none", analysis=None, gist=None):
@@ -189,19 +193,22 @@ def write_fixture(root: Path):
 
 
 def render(a: Path, out: Path):
+    """Run the renderer from the fixture's root, as an agent runs it from a repository root."""
+    root = out.parent
     return subprocess.run(
         [
             sys.executable,
             str(SCRIPT),
             "--artifacts",
-            str(a),
+            str(a.relative_to(root)),
             "--out",
-            str(out),
+            out.name,
             "--check",
         ],
         check=False,
         capture_output=True,
         text=True,
+        cwd=root,
     )
 
 
@@ -393,6 +400,123 @@ class RenderReport(unittest.TestCase):
             self.assertIn('id="tab-lane-b"', menu)
             self.assertIn("3 open</span>", menu)
             self.assertNotIn('id="tab-raw"', menu)
+
+
+class CheckRejects(unittest.TestCase):
+    """Each structural problem --check promises to catch, planted in a good report."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        a = write_fixture(Path(self.tmp.name))
+        doc = json.loads((a / "findings.json").read_text())
+        ctx = json.loads((a / "report-context.json").read_text())
+        self.report = render_report.Report(a, ctx, doc)
+        self.html = self.report.render()
+        self.assertEqual(render_report.check(self.html, self.report), [])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def problems(self, old, new):
+        self.assertIn(old, self.html)
+        return " | ".join(
+            render_report.check(self.html.replace(old, new, 1), self.report)
+        )
+
+    def test_duplicate_id(self):
+        self.assertIn(
+            "duplicate ids", self.problems("<main>", '<main><i id="tab-overview"></i>')
+        )
+
+    def test_link_to_a_missing_tab(self):
+        self.assertIn(
+            "links to missing tabs: ['nope']",
+            self.problems("<main>", '<main><button data-goto-tab="nope"></button>'),
+        )
+
+    def test_count_that_disagrees_with_findings(self):
+        self.assertIn(
+            "High count shows 9",
+            self.problems("<b>1</b><span>High</span>", "<b>9</b><span>High</span>"),
+        )
+
+    def test_external_resource(self):
+        self.assertIn(
+            "external resources",
+            self.problems(
+                "</body>", '<script src="https://example.invalid/a.js"></script></body>'
+            ),
+        )
+
+    def test_motion_after_the_reduced_motion_block(self):
+        self.assertIn(
+            "CSS motion declared outside",
+            self.problems("</style>", ".x{transition:opacity .2s}</style>"),
+        )
+
+
+class Safety(unittest.TestCase):
+    def test_slugs_stay_distinct(self):
+        self.assertNotEqual(
+            render_report.slug("style:src/foo_bar.py:load"),
+            render_report.slug("style:src/foo-bar.py:load"),
+        )
+
+    def test_paths_outside_the_working_directory_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_fixture(root)
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--artifacts",
+                    "../elsewhere",
+                    "--out",
+                    "r.html",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=root,
+            )
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("must stay inside the working directory", run.stderr)
+
+    def test_analysis_reference_cannot_leave_the_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = write_fixture(root)
+            (root / "secret.md").write_text("# S\n\nsecret text\n")
+            edit_findings(
+                a,
+                lambda fs: fs[1]["analysis"].append(
+                    {"lane": "X", "file": "../secret.md", "ref": "*"}
+                ),
+            )
+            run = render(a, root / "r.html")
+            self.assertEqual(run.returncode, 1)
+            self.assertNotIn("secret text", (root / "r.html").read_text())
+
+    def test_only_http_links_reach_the_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = write_fixture(root)
+            issues = json.loads((a / "issues.json").read_text())
+            issues[0]["web_url"] = "javascript:alert(1)"
+            (a / "issues.json").write_text(json.dumps(issues))
+            run = render(a, root / "r.html")
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertNotIn("javascript:alert", (root / "r.html").read_text())
+
+    def test_missing_tracker_field_is_neither_tracked_nor_untracked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = write_fixture(root)
+            edit_findings(a, lambda fs: fs[1].pop("tracker"))
+            run = render(a, root / "r.html")
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('data-tracked="unknown"', (root / "r.html").read_text())
 
 
 if __name__ == "__main__":
