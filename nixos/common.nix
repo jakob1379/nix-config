@@ -215,6 +215,13 @@
       RestrictAddressFamilies = "none";
       SystemCallArchitectures = "native";
       SystemCallFilter = "~@aio";
+      PrivateIPC = true;
+      PrivatePIDs = true;
+      KillSignal = "SIGKILL";
+      InaccessiblePaths = [
+        "/dev/shm"
+        "/dev/mqueue"
+      ];
     };
     script = ''
       exec ${config.services.clamav.package}/bin/clamscan ${
