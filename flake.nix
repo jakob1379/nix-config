@@ -126,6 +126,15 @@
         pkgs:
         {
           inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) agent-skills;
+          flake-graph = pkgs.runCommand "flake-graph-check" { } ''
+            if ! diff -u ${./.github/assets/flake-graph.svg} ${
+              self.packages.${pkgs.stdenv.hostPlatform.system}.flake-graph
+            }; then
+              echo "flake-graph.svg is stale; run: nix build .#flake-graph && install -m644 result .github/assets/flake-graph.svg" >&2
+              exit 1
+            fi
+            touch $out
+          '';
           pre-commit-check = git-hooks.lib.${pkgs.stdenv.hostPlatform.system}.run (
             import ./nix/git-hooks.nix {
               inherit pkgs;
@@ -158,6 +167,7 @@
       packages = forAllSystems (
         pkgs:
         {
+          flake-graph = import ./nix/flake-graph.nix { inherit pkgs self inputs; };
           agent-skills = pkgs.runCommand "agent-skills" { } (
             nixpkgs.lib.concatStrings (
               nixpkgs.lib.mapAttrsToList
