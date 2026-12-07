@@ -448,6 +448,14 @@ class RenderReport(unittest.TestCase):
             )
             self.assertIn('<td data-sort="12">', mixed)
             self.assertIn('<td data-sort="1200">1,200</td>', mixed)
+            fullwidth = report.table(["N"], [["\uff11\uff12"], ["\uff13"], ["\uff17"]])
+            self.assertIn('data-type="text"', fullwidth)
+            even = report.table(["Note"], [["a"], ["b"], ["x" * 100], ["y" * 100]])
+            self.assertIn("sortbtn", even)
+            wide = report.table(
+                ["Rule", "Count"], [["A", "1", "#12"], ["B", "2"], ["C", "3"]]
+            )
+            self.assertIn('<td data-sort="#12">', wide)
 
 
 class CheckRejects(unittest.TestCase):

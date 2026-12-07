@@ -15,6 +15,7 @@ import hashlib
 import html
 import json
 import re
+import statistics
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -458,18 +459,18 @@ class Report:
         anything else, such as an ISO date, sorts as text.
         """
         lead = re.compile(
-            r"^[#!]?(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?:,\s+[#!]?\d+)*$"
+            r"^[#!]?(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?:,\s+[#!]?\d+)*$",
+            re.ASCII,
         )
         heads, kinds = [], []
         for ci, col in enumerate(cols):
             keys = [str(r[ci][1]).strip() for r in rows if ci < len(r)]
             filled = [k for k in keys if k]
-            lengths = sorted(len(k) for k in filled)
             sortable = (
                 len(rows) >= 3
                 and len(set(keys)) > 1
-                and bool(lengths)
-                and lengths[len(lengths) // 2] <= 60
+                and bool(filled)
+                and statistics.median(len(k) for k in filled) <= 60
             )
             numeric = bool(filled) and all(lead.match(k) for k in filled)
             kinds.append(numeric)
@@ -486,7 +487,8 @@ class Report:
             if not sortable_table:
                 return f"<td>{html}</td>"
             m = lead.match(str(key).strip())
-            k = m.group(1).replace(",", "") if m and kinds[ci] else str(key)
+            numeric = ci < len(kinds) and kinds[ci]
+            k = m.group(1).replace(",", "") if m and numeric else str(key)
             return f'<td data-sort="{e(k)}">{html}</td>'
 
         return (
