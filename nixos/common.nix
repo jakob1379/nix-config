@@ -145,7 +145,7 @@
 
   security.sudo.package = pkgs.sudo.override { withInsults = true; };
 
-  # No disk swap by default
+  # No swap by default
   swapDevices = lib.mkForce [ ];
 
   zramSwap = {
