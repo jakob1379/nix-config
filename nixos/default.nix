@@ -48,17 +48,6 @@
     ];
   };
 
-  ku = nixpkgs.lib.nixosSystem {
-    system = "x86_64-linux";
-    specialArgs = { inherit inputs; };
-    modules = [
-      ./hosts/ku
-      {
-        nixpkgs.config.allowUnfreePredicate = lib.allowUnfreePredicate;
-      }
-    ];
-  };
-
   "vm-docker-main" = nixpkgs.lib.nixosSystem {
     system = "x86_64-linux";
     specialArgs = { inherit inputs; };
