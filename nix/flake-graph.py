@@ -1,5 +1,7 @@
 import json
 import sys
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape
 
 STYLE = """<style>
 :root{--bg:#eef3fa;--ink:#1b2a4a;--mute:#6b7fa3;--wire:#c3d1e6;--a:#5277c3;--b:#7ebae4}
@@ -44,8 +46,12 @@ def wire(x0, y0, x1, y1):
     return f"M{x0:.1f} {y0:.1f}C{x0 + k:.1f} {y0:.1f} {x1 - k:.1f} {y1:.1f} {x1:.1f} {y1:.1f}"
 
 
+def spread(i, n, lo, hi):
+    return lo + (hi - lo) * i / (n - 1) if n > 1 else (lo + hi) / 2
+
+
 def fan(i, n):
-    return 211 + 38 * i / (n - 1) if n > 1 else 230
+    return spread(i, n, 211, 249)
 
 
 def render(data):
@@ -72,9 +78,8 @@ def render(data):
     outs = [(label, row_y) for kind, label, row_y in rows if kind == "i"]
     height = max(440, outs[-1][1] + 26)
 
-    span = 416 - 88
     ins = [
-        (label, cls, 88 + span * i / (len(labels) - 1))
+        (label, cls, spread(i, len(labels), 88, 416))
         for i, (label, cls) in enumerate(labels)
     ]
     in_paths = [wire(234, y, 388, fan(i, len(ins))) for i, (_, _, y) in enumerate(ins)]
@@ -108,25 +113,30 @@ def render(data):
         '<text class="fl" x="430" y="302" text-anchor="middle">flake.nix</text>',
     ]
     for label, cls, y in ins:
-        lines.append(
-            f'<text{cls} x="220" y="{y + 4.5:.1f}" text-anchor="end">{label}</text>'
+        lines.extend(
+            [
+                f'<text{cls} x="220" y="{y + 4.5:.1f}" text-anchor="end">{escape(label)}</text>',
+                f'<circle class="dot" cx="230" cy="{y:.1f}" r="3.6"/>',
+            ]
         )
-        lines.append(f'<circle class="dot" cx="230" cy="{y:.1f}" r="3.6"/>')
     j = 0
     for kind, label, y in rows:
         if kind == "h":
             lines.append(f'<text class="h" x="664" y="{y}">{label}</text>')
             continue
-        lines.append(f'<circle class="dot" cx="654" cy="{y}" r="3.6"/>')
-        lines.append(
-            f'<circle class="lit" cx="654" cy="{y}" r="3.6" style="animation-delay:{0.09 * j:.2f}s"/>'
+        lines.extend(
+            [
+                f'<circle class="dot" cx="654" cy="{y}" r="3.6"/>',
+                f'<circle class="lit" cx="654" cy="{y}" r="3.6" style="animation-delay:{0.09 * j:.2f}s"/>',
+                f'<text x="664" y="{y + 4.5}">{escape(label)}</text>',
+            ]
         )
-        lines.append(f'<text x="664" y="{y + 4.5}">{label}</text>')
         j += 1
     lines.append("</svg>")
-    return "\n".join(lines) + "\n"
+    svg = "\n".join(lines) + "\n"
+    ET.fromstring(svg)
+    return svg
 
 
 if __name__ == "__main__":
-    with open(sys.argv[1]) as f:
-        sys.stdout.write(render(json.load(f)))
+    sys.stdout.write(render(json.load(sys.stdin)))

@@ -23,5 +23,5 @@ pkgs.runCommand "flake-graph.svg"
     };
   }
   ''
-    python3 ${./flake-graph.py} "$dataPath" > $out
+    python3 ${./flake-graph.py} < "$dataPath" > $out
   ''
