@@ -185,9 +185,6 @@
     useNautilus = false;
   };
 
-  # No resident clamd: it pins ~1 GiB of signatures for nothing. The weekly
-  # clamscan below loads them only for the length of the scan.
-  # services.clamav.scanner is not usable here, it runs clamdscan and needs clamd.
   services.clamav = {
     daemon.enable = false;
     updater = {
@@ -195,7 +192,6 @@
       interval = "daily";
     };
   };
-  systemd.timers.clamav-freshclam.timerConfig.Persistent = true;
 
   systemd.services.clamscan = {
     description = "Weekly ClamAV scan of /home";
@@ -211,6 +207,8 @@
       PrivateNetwork = true;
       ProtectSystem = "strict";
       ProtectHome = "read-only";
+      CapabilityBoundingSet = "CAP_DAC_READ_SEARCH";
+      NoNewPrivileges = true;
     };
     script = ''
       exec ${config.services.clamav.package}/bin/clamscan ${
