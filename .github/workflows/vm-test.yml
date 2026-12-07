@@ -23,7 +23,8 @@ jobs:
           name: jakob1379
       - name: Check flake graph is current
         run: |
-          nix build -L .#checks.x86_64-linux.flake-graph \
+          graph=$(nix build -L --no-link --print-out-paths .#flake-graph)
+          cmp -s "$graph" .github/assets/flake-graph.svg \
             || echo "::warning file=.github/assets/flake-graph.svg,title=Flake graph is stale::Run: nix build .#flake-graph && install -m644 result .github/assets/flake-graph.svg"
       - name: Run VM install test
         run: nix build -L .#checks.x86_64-linux.vm-install
