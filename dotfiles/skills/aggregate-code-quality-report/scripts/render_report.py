@@ -444,12 +444,57 @@ class Report:
         )
 
     def table(self, cols, rows):
+        return self.grid(
+            cols,
+            [[(self.linkify(c), re.sub(r"[`*]", "", str(c))) for c in r] for r in rows],
+        )
+
+    def grid(self, cols, rows):
+        """A table whose cells are (html, sort key) pairs; sortable where sorting means something.
+
+        A table with three or more rows gets sort buttons on each column whose keys differ
+        and are short (prose columns stay put). Keys that are all numbers or references,
+        such as 12, #12, !7 or "#12, #14", sort numerically by their first number; anything
+        else, such as "1,200" or an ISO date, sorts as text.
+        """
+        lead = re.compile(r"^[#!]?(-?\d+(?:\.\d+)?)(?:,\s+[#!]?\d+)*$")
+        heads, kinds = [], []
+        for ci, col in enumerate(cols):
+            keys = [str(r[ci][1]).strip() for r in rows if ci < len(r)]
+            filled = [k for k in keys if k]
+            lengths = sorted(len(k) for k in filled)
+            sortable = (
+                len(rows) >= 3
+                and len(set(keys)) > 1
+                and bool(lengths)
+                and lengths[len(lengths) // 2] <= 60
+            )
+            numeric = bool(filled) and all(lead.match(k) for k in filled)
+            kinds.append(numeric)
+            if sortable:
+                heads.append(
+                    f'<th scope=col aria-sort=none data-type="{"num" if numeric else "text"}">'
+                    f"<button type=button class=sortbtn>{inline(col)}<i class=sortglyph aria-hidden=true></i></button></th>"
+                )
+            else:
+                heads.append(f"<th scope=col>{inline(col)}</th>")
+        sortable_table = any("aria-sort" in h for h in heads)
+
+        def cell(ci, html, key):
+            if not sortable_table:
+                return f"<td>{html}</td>"
+            m = lead.match(str(key).strip())
+            k = m.group(1) if m and kinds[ci] else str(key)
+            return f'<td data-sort="{e(k)}">{html}</td>'
+
         return (
-            "<div class=tw><table><thead><tr>"
-            + "".join(f"<th scope=col>{inline(c)}</th>" for c in cols)
+            f"<div class=tw><table{' class=sortable' if sortable_table else ''}><thead><tr>"
+            + "".join(heads)
             + "</tr></thead><tbody>"
             + "".join(
-                "<tr>" + "".join(f"<td>{self.linkify(c)}</td>" for c in r) + "</tr>"
+                "<tr>"
+                + "".join(cell(ci, h, k) for ci, (h, k) in enumerate(r))
+                + "</tr>"
                 for r in rows
             )
             + "</tbody></table></div>"
@@ -710,7 +755,7 @@ class Report:
             f"<div class=stat><b>{sum(1 for r in rows if linked.get(int(r['iid'])))}</b><span>touch a finding</span></div>",
         ]
         words = {"fixes": "Fixes", "partial": "Partly fixes", "worse": "Makes worse"}
-        body = []
+        grid_rows = []
         for r in rows:
             refs = sorted(
                 linked.get(int(r["iid"]), []),
@@ -745,20 +790,27 @@ class Report:
                 if safe_url(r.get("url"))
                 else f"!{int(r['iid'])}"
             )
-            body.append(
-                f"<tr><td>{title}</td><td>{inline(r['title'])}"
-                + (
-                    f"<br><span class=muted>{inline(r['note'])}</span>"
-                    if r.get("note")
-                    else ""
-                )
-                + f"</td><td>{', '.join(state)}</td><td>{rel}</td></tr>"
+            rank = {"active": 0, "stale": 1, "superseded": 2}.get(r.get("verdict"), 3)
+            grid_rows.append(
+                [
+                    (title, int(r["iid"])),
+                    (
+                        inline(r["title"])
+                        + (
+                            f"<br><span class=muted>{inline(r['note'])}</span>"
+                            if r.get("note")
+                            else ""
+                        ),
+                        r["title"],
+                    ),
+                    (", ".join(state), rank * 100000 + int(r.get("behind") or 0)),
+                    (rel, len(refs)),
+                ]
             )
         return (
             f"<h2>Merge requests</h2><p class=lede>{inline(meta.get('summary', ''))}</p>"
             f'<div class="stats wide">{"".join(stats)}</div>'
-            "<div class=tw><table><thead><tr><th scope=col>MR</th><th scope=col>Title</th><th scope=col>State</th>"
-            f"<th scope=col>Findings it touches</th></tr></thead><tbody>{''.join(body)}</tbody></table></div>"
+            + self.grid(["MR", "Title", "State", "Findings it touches"], grid_rows)
             + (
                 "<ul class=plain>"
                 + "".join(
@@ -830,11 +882,18 @@ class Report:
                             + "</div></details>"
                         )
                 rows.append(
-                    f"<tr><td>{self.linkify(r['issues'])}</td><td>{inline(r['evidence'])}{det}</td><td>{relh}</td><td>{inline(r.get('checked_by', ''))}</td></tr>"
+                    [
+                        (self.linkify(r["issues"]), r["issues"]),
+                        (inline(r["evidence"]) + det, r["evidence"]),
+                        (relh, len(rel)),
+                        (inline(r.get("checked_by", "")), r.get("checked_by", "")),
+                    ]
                 )
             out.append(
-                f'<h3 id="iss-{k}">{inline(g["title"])}</h3><div class=tw><table><thead><tr><th scope=col>Issue</th><th scope=col>Evidence</th>'
-                f"<th scope=col>Related findings</th><th scope=col>Checked by</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+                f'<h3 id="iss-{k}">{inline(g["title"])}</h3>'
+                + self.grid(
+                    ["Issue", "Evidence", "Related findings", "Checked by"], rows
+                )
             )
         out.append(f"<h3>Findings with no issue ({len(un)})</h3>" + self.flist(un))
         out.append(
@@ -850,14 +909,18 @@ class Report:
                 return f'<button type=button data-goto-tab="{e(r["tab"])}">{e(r["tool"])}</button>'
             return e(r["tool"])
 
-        rows = "".join(
-            f"<tr><td class=tool>{tool(r)}</td><td>{inline(r.get('purpose', ''))}</td>"
-            f"<td>{inline(r.get('headline', ''))}</td><td>{inline(r.get('blind_spots', ''))}</td></tr>"
+        rows = [
+            [
+                (f"<span class=tool>{tool(r)}</span>", r["tool"]),
+                (inline(r.get("purpose", "")), r.get("purpose", "")),
+                (inline(r.get("headline", "")), r.get("headline", "")),
+                (inline(r.get("blind_spots", "")), r.get("blind_spots", "")),
+            ]
             for r in c.get("rows") or []
-        )
+        ]
         return (
             "<h2>Tool comparison</h2><p class=lede>Scores are never averaged or compared across tools. Each tool answers a different question.</p>"
-            f"<div class=tw><table><thead><tr><th scope=col>Tool</th><th scope=col>Purpose</th><th scope=col>Headline</th><th scope=col>Blind spots seen here</th></tr></thead><tbody>{rows}</tbody></table></div>"
+            + self.grid(["Tool", "Purpose", "Headline", "Blind spots seen here"], rows)
             + (
                 f"<h3>Corroboration and contradiction</h3><ul class=plain>{''.join(f'<li>{inline(n)}</li>' for n in c.get('notes') or [])}</ul>"
                 if c.get("notes")
@@ -1355,9 +1418,9 @@ dl.lanedl dt{color:var(--soft);font-size:13px}dl.lanedl dd{margin:0}
 .lanebtn:hover{background:var(--stain-wash)}
 .lanebtn-static{font-size:13px;color:var(--soft);margin-right:6px}
 .relf{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
-.relf button,td.tool button{all:unset;cursor:pointer;color:var(--stain);text-decoration:underline;text-underline-offset:2px}
-.relf button{font-size:13px}td.tool button{font-weight:600}
-.relf button:focus-visible,td.tool button:focus-visible{outline:2px solid var(--stain)}
+.relf button,.tool button{all:unset;cursor:pointer;color:var(--stain);text-decoration:underline;text-underline-offset:2px}
+.relf button{font-size:13px}.tool button{font-weight:600}
+.relf button:focus-visible,.tool button:focus-visible{outline:2px solid var(--stain)}
 .empty{padding:24px;text-align:center;color:var(--soft);background:var(--sheet);border:1px dashed var(--rule);border-radius:8px}
 
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:12px 0}
@@ -1368,6 +1431,12 @@ table{border-collapse:collapse;width:100%;font-size:13.5px}
 th,td{padding:7px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule)}
 tr:last-child td{border-bottom:0}
 thead th{font-weight:600;color:var(--soft);font-size:12.5px;background:var(--well)}
+.sortbtn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sortbtn:hover{text-decoration:underline;text-underline-offset:3px}
+.sortbtn:focus-visible{outline:2px solid var(--stain);outline-offset:2px;border-radius:4px}
+.sortglyph{display:inline-block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:5px solid currentColor;opacity:.3}
+th[aria-sort=ascending] .sortglyph{opacity:1}
+th[aria-sort=descending] .sortglyph{opacity:1;transform:rotate(180deg)}
 td code{word-break:break-all}
 pre{white-space:pre-wrap;word-break:break-word;background:var(--well);border:1px solid var(--rule);border-radius:8px;padding:12px;font:12px/1.5 var(--mono);max-height:560px;overflow:auto}
 details.raw{margin:14px 0}
@@ -1407,7 +1476,7 @@ ul.plain{padding-left:1.1rem}ul.plain li{margin:.3rem 0;max-width:90ch}
 @media (prefers-reduced-motion:no-preference){
   html{scroll-behavior:smooth}
   .count,.nodebtn,.knot,.d,.nname,.frow>details>summary,.lanebtn,.seg button,button.stat,.lanes button,.navbtn,.menuitem,
-  details.lane>summary,.chip,.linkbtn,.relf button,td.tool button,.search,.stat{
+  details.lane>summary,.chip,.linkbtn,.relf button,.tool button,.search,.stat{
     transition:background-color .2s var(--ease-out),color .2s var(--ease-out),border-color .2s var(--ease-out),
       box-shadow .3s var(--ease-out),transform .3s var(--ease-out),opacity .3s var(--ease-out)}
   .frow{transition:box-shadow .9s var(--ease-out),border-color .2s var(--ease-out)}
@@ -1495,6 +1564,27 @@ document.addEventListener('click',ev=>{if(!ev.target.closest('.grp'))closeMenus(
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeMenus()});
 sel(H0.startsWith('tab-')&&document.getElementById(H0)?H0.slice(4):items[0].dataset.panel);
 addEventListener('resize',()=>moveInk(topOf(current)));
+
+document.querySelectorAll('table.sortable').forEach(t=>{
+  const ths=[...t.tHead.rows[0].cells];
+  [...t.tBodies[0].rows].forEach((r,i)=>{r._i=i});
+  ths.forEach((th,ci)=>{
+    const b=th.querySelector('.sortbtn');if(!b)return;
+    b.addEventListener('click',()=>{
+      const dir=th.getAttribute('aria-sort')==='ascending'?'descending':'ascending';
+      ths.forEach(x=>{if(x.hasAttribute('aria-sort'))x.setAttribute('aria-sort','none')});
+      th.setAttribute('aria-sort',dir);
+      const body=t.tBodies[0],rows=[...body.rows],num=th.dataset.type==='num';
+      const key=r=>{const v=r.cells[ci]?(r.cells[ci].dataset.sort??r.cells[ci].textContent.trim()):'';return num?parseFloat(v):v};
+      const before=motion()?new Map(rows.map(r=>[r,r.getBoundingClientRect().top])):null;
+      rows.sort((a,b)=>{const x=key(a),y=key(b);let c;
+        if(num){const xn=isNaN(x),yn=isNaN(y);c=xn&&yn?0:xn?1:yn?-1:x-y}else c=String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});
+        if(c===0)return a._i-b._i;return dir==='ascending'?c:-c});
+      rows.forEach(r=>body.appendChild(r));
+      if(before)rows.forEach(r=>{const dy=before.get(r)-r.getBoundingClientRect().top;if(Math.abs(dy)>1)r.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],{duration:320,easing:EASE})});
+    });
+  });
+});
 
 function animDetails(d){
   const s=d.querySelector(':scope > summary');
