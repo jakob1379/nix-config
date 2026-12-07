@@ -210,6 +210,10 @@ class Report:
                 int(i["iid"]): i
                 for i in json.loads((artifacts / tr["export"]).read_text())
             }
+        self.mrs = {
+            int(m["iid"]): m
+            for m in (ctx.get("merge_requests") or {}).get("rows") or []
+        }
         self.live = [f for f in self.F if f["status"] in LIVE]
         self.dismissed = [f for f in self.F if f["status"] == "dismissed"]
         self.fixed = [f for f in self.F if f["status"] == "fixed"]
@@ -232,7 +236,64 @@ class Report:
                 return m.group(0)
             return f'<a href="{e(i["web_url"])}" title="{e(i["title"])} ({e(i["state"])})">#{m.group(1)}</a>'
 
-        return re.sub(r"#(\d{1,6})\b", sub, inline(text))
+        def mr(m):
+            r = self.mrs.get(int(m.group(1)))
+            if not r or not r.get("url"):
+                return m.group(0)
+            return f'<a href="{e(r["url"])}" title="{e(r["title"])}">!{m.group(1)}</a>'
+
+        text = re.sub(r"#(\d{1,6})\b", sub, inline(text))
+        return re.sub(r"(?<![\w&])!(\d{1,6})\b", mr, text)
+
+    # -- merge requests
+    def mr_links(self, f):
+        return f.get("merge_requests") or []
+
+    def mr_kind(self, f):
+        """Space-separated tokens: "fix" or "nofix", plus "worse" when an MR makes it worse."""
+        cov = {link["coverage"] for link in self.mr_links(f)}
+        tokens = ["fix" if cov & {"fixes", "partial"} else "nofix"]
+        return " ".join(tokens + (["worse"] if "worse" in cov else []))
+
+    def mr_chips(self, f):
+        words = {"fixes": "fixes", "partial": "partly fixes", "worse": "makes worse"}
+        out = []
+        for link in self.mr_links(f):
+            r = self.mrs.get(int(link["mr"]), {})
+            stale = " (stale)" if r.get("verdict") in ("stale", "superseded") else ""
+            out.append(
+                f'<span class="mrchip mr-{e(link["coverage"])}">!{int(link["mr"])} {words.get(link["coverage"], e(link["coverage"]))}{stale}</span>'
+            )
+        return "".join(out)
+
+    def mr_detail(self, f):
+        items = []
+        for link in self.mr_links(f):
+            r = self.mrs.get(int(link["mr"]), {})
+            state = ", ".join(
+                x
+                for x in (
+                    r.get("verdict"),
+                    f"last commit {r['last_commit']}" if r.get("last_commit") else "",
+                    f"{r['behind']} commits behind main"
+                    if r.get("behind") is not None
+                    else "",
+                    "conflicts with main" if r.get("conflicts") else "",
+                )
+                if x
+            )
+            items.append(
+                f"<li><strong>{self.linkify('!' + str(int(link['mr'])))} {e(link['coverage'])}</strong>"
+                + (f" <span class=muted>({e(state)})</span>" if state else "")
+                + f"<br>{inline(link.get('evidence', ''))}"
+                + (
+                    f"<br><em>Still open:</em> {inline(link['remaining'])}"
+                    if link.get("remaining")
+                    else ""
+                )
+                + "</li>"
+            )
+        return "<ul class=locs>" + "".join(items) + "</ul>"
 
     def chip(self, f):
         t = self.tracker(f)
@@ -268,6 +329,8 @@ class Report:
         ]
         if self.tracker(f):
             rows.append(("Issue tracker", self.linkify(self.tracker(f))))
+        if self.mr_links(f):
+            rows.append(("Merge requests", self.mr_detail(f)))
         rows += [
             (
                 "Locations",
@@ -313,6 +376,7 @@ class Report:
                 " ".join(f["locations"]),
                 " ".join(f["lanes"]),
                 self.area_name[ar],
+                " ".join(f"!{link['mr']}" for link in self.mr_links(f)),
             ]
         ).lower()
         status = ""
@@ -322,11 +386,11 @@ class Report:
         gist = f"<span class=fgist>{inline(f['gist'])}</span>" if f.get("gist") else ""
         return (
             f'<article{idattr} class="frow sev-{sev.lower()}" data-sev="{sev}" data-stage="{e(ar)}" '
-            f'data-tracked="{"no" if self.untracked(f) else "yes"}" data-q="{e(q)}"><details><summary>'
+            f'data-tracked="{"no" if self.untracked(f) else "yes"}" data-mr="{self.mr_kind(f)}" data-q="{e(q)}"><details><summary>'
             f'<span class="pill p-{sev.lower()}">{sev}</span>'
             f"<span class=ft><span class=ftitle>{inline(f['title'])}</span>{gist}"
             f"<span class=fmeta>{status}<span class=stage-tag>{e(self.area_name[ar])}</span><code>{e(short_loc(f['locations'][0]) if f['locations'] else f['path'])}</code></span></span>"
-            f"<span class=fissue>{self.chip(f)}</span></summary>{self.fbody(f, anchor)}</details></article>"
+            f"<span class=fissue>{self.chip(f)}{self.mr_chips(f)}</span></summary>{self.fbody(f, anchor)}</details></article>"
         )
 
     def flist(self, rows, anchor=False, empty="Nothing here."):
@@ -423,7 +487,7 @@ class Report:
                 else ""
             )
             + f"<span class=fx-meta><span class=stage-tag>{e(self.area_name[self.area(f)])}</span><code>{e(short_loc(f['locations'][0]) if f['locations'] else f['path'])}</code>"
-            f"{self.chip(f)}<span class=muted>{e(f['confidence'])} confidence</span></span>"
+            f"{self.chip(f)}{self.mr_chips(f)}<span class=muted>{e(f['confidence'])} confidence</span></span>"
             f"<span class=more>Show the analysis</span></summary>{self.fbody(f, False)}</details></li>"
             for f in top
         )
@@ -451,6 +515,27 @@ class Report:
                 )
             side.append(
                 f"<div class=panel><h3>Issue tracker</h3><div class=stats>{''.join(tiles)}</div></div>"
+            )
+        if self.mrs:
+            ops = [f for f in self.live if f["severity"] != "Advisory"]
+            fix = [f for f in ops if "fix" in self.mr_kind(f).split()]
+            worse = [f for f in ops if "worse" in self.mr_kind(f).split()]
+            active = {
+                int(link["mr"])
+                for f in fix
+                for link in self.mr_links(f)
+                if self.mrs.get(int(link["mr"]), {}).get("verdict") == "active"
+                and link["coverage"] in ("fixes", "partial")
+            }
+            conflicting = sum(1 for r in self.mrs.values() if r.get("conflicts"))
+            tiles = [
+                f"<button type=button class=stat data-goto-mr=fix><b>{len(fix)}</b><span>findings have a fix in an open MR, {sum(1 for f in fix if f['severity'] == 'High')} of them High</span><span class=go>List them</span></button>",
+                f'<button type=button class="stat warn" data-goto-mr=worse><b>{len(worse)}</b><span>findings an open MR makes worse</span><span class=go>List them</span></button>',
+                f"<button type=button class=stat data-goto-tab=mrs><b>{len(active)}</b><span>active MRs carry one of those fixes</span><span class=go>See which</span></button>",
+                f'<button type=button class="stat{" warn" if conflicting else ""}" data-goto-tab=mrs><b>{conflicting} of {len(self.mrs)}</b><span>open MRs conflict with main</span><span class=go>See which</span></button>',
+            ]
+            side.append(
+                f"<div class=panel><h3>Open merge requests</h3><div class=stats>{''.join(tiles)}</div></div>"
             )
         det = set(ctx.get("deterministic_lanes") or [])
         highs = [f for f in self.live if f["severity"] == "High"]
@@ -538,6 +623,13 @@ class Report:
             if self.ctx.get("tracker")
             else ""
         )
+        if self.mrs:
+            tracked += (
+                '<div class=seg role=group aria-label="Merge requests"><button type=button data-mr-filter=all aria-pressed=true>All</button>'
+                "<button type=button data-mr-filter=fix aria-pressed=false>Fix in an MR</button>"
+                "<button type=button data-mr-filter=nofix aria-pressed=false>No fix</button>"
+                "<button type=button data-mr-filter=worse aria-pressed=false>Made worse</button></div>"
+            )
         out = [
             f"<h2>Findings</h2><p class=lede>{len(explorable)} validated findings, most severe first. Select a row for impact, trigger, evidence, next action and each lane's analysis.</p>",
             f'<div class=mapcard style="padding:10px 12px">{self.pipeline("filter")}</div>',
@@ -558,6 +650,91 @@ class Report:
             + self.flist(self.dismissed, anchor=True)
         )
         return "".join(out)
+
+    def mrs_tab(self):
+        meta = self.ctx["merge_requests"]
+        linked = collections.defaultdict(list)
+        for f in self.F:
+            if f["status"] == "dismissed":
+                continue
+            for link in self.mr_links(f):
+                linked[int(link["mr"])].append((link["coverage"], f))
+        rows = sorted(
+            self.mrs.values(),
+            key=lambda r: (
+                r.get("verdict") != "active",
+                not linked.get(int(r["iid"])),
+                -int(r["iid"]),
+            ),
+        )
+        verdicts = collections.Counter(r.get("verdict", "") for r in rows)
+        stats = [
+            f"<div class=stat><b>{len(rows)}</b><span>open merge requests</span></div>",
+            f"<div class=stat><b>{verdicts['active']}</b><span>active</span></div>",
+            f'<div class="stat warn"><b>{verdicts["stale"] + verdicts["superseded"]}</b><span>stale or superseded</span></div>',
+            f'<div class="stat warn"><b>{sum(1 for r in rows if r.get("conflicts"))}</b><span>conflict with main</span></div>',
+            f"<div class=stat><b>{sum(1 for r in rows if linked.get(int(r['iid'])))}</b><span>touch a finding</span></div>",
+        ]
+        words = {"fixes": "Fixes", "partial": "Partly fixes", "worse": "Makes worse"}
+        body = []
+        for r in rows:
+            refs = sorted(
+                linked.get(int(r["iid"]), []),
+                key=lambda x: (
+                    ["fixes", "partial", "worse"].index(x[0]),
+                    SEV.index(x[1]["severity"]),
+                ),
+            )
+            rel = (
+                "<div class=relf>"
+                + "".join(
+                    f'<button type=button data-open-finding="{slug(f["id"])}"><span class="mrchip mr-{e(c)}">{words.get(c, e(c))}</span> {e(f["severity"])}: {inline(f["title"])}</button>'
+                    for c, f in refs
+                )
+                + "</div>"
+                if refs
+                else "<span class=muted>no finding</span>"
+            )
+            state = [
+                f'<span class="mrstate v-{e(r.get("verdict", ""))}">{e(r.get("verdict", "unknown"))}</span>'
+            ]
+            if r.get("draft"):
+                state.append("draft")
+            if r.get("last_commit"):
+                state.append(f"last commit {e(r['last_commit'])}")
+            if r.get("behind") is not None:
+                state.append(f"{int(r['behind'])} behind main")
+            if r.get("conflicts"):
+                state.append(f"conflicts with main in {len(r['conflicts'])} files")
+            title = (
+                f'<a href="{e(r["url"])}">!{int(r["iid"])}</a>'
+                if r.get("url")
+                else f"!{int(r['iid'])}"
+            )
+            body.append(
+                f"<tr><td>{title}</td><td>{inline(r['title'])}"
+                + (
+                    f"<br><span class=muted>{inline(r['note'])}</span>"
+                    if r.get("note")
+                    else ""
+                )
+                + f"</td><td>{', '.join(state)}</td><td>{rel}</td></tr>"
+            )
+        return (
+            f"<h2>Merge requests</h2><p class=lede>{inline(meta.get('summary', ''))}</p>"
+            f'<div class="stats wide">{"".join(stats)}</div>'
+            "<div class=tw><table><thead><tr><th scope=col>MR</th><th scope=col>Title</th><th scope=col>State</th>"
+            f"<th scope=col>Findings it touches</th></tr></thead><tbody>{''.join(body)}</tbody></table></div>"
+            + (
+                "<ul class=plain>"
+                + "".join(
+                    f"<li>{self.linkify(n)}</li>" for n in meta.get("notes") or []
+                )
+                + "</ul>"
+                if meta.get("notes")
+                else ""
+            )
+        )
 
     def issues_tab(self):
         tr = self.ctx["tracker"]
@@ -696,6 +873,8 @@ class Report:
         ]
         if self.ctx.get("tracker"):
             tabs.append(("issues", "Issues", self.issues_tab()))
+        if self.mrs:
+            tabs.append(("mrs", "Merge Requests", self.mrs_tab()))
         tabs.append(("tools", "Tool Comparison", self.comparison()))
         first_ev = len(tabs)
         for t in self.ctx.get("tabs") or []:
@@ -966,11 +1145,14 @@ button.stat:focus-visible{outline:2px solid var(--stain);outline-offset:2px}
 .ftitle{font-weight:600}.fgist{color:var(--soft);font-size:14px}
 .fmeta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--soft)}
 .stage-tag{background:var(--well);border-radius:4px;padding:0 6px}
-.st{border-radius:4px;padding:0 6px;font-weight:600}.st-new{background:var(--stain-wash);color:var(--stain)}.st-open{background:var(--med-wash);color:var(--med)}.st-fixed{background:var(--adv-wash)}
+.st{border-radius:4px;padding:0 6px;font-weight:600}.st-new{background:var(--stain-wash);color:var(--stain)}.st-open{background:var(--adv-wash);color:var(--soft)}.st-fixed{background:var(--adv-wash)}
 .fissue{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12.5px;max-width:220px;text-align:right}
 .chip{font:12.5px var(--mono);background:var(--stain-wash);border-radius:4px;padding:1px 6px}
 .chip-none{font-family:var(--sans);background:var(--high-wash);color:var(--high);font-weight:600}
 .chip-rel{color:var(--soft)}
+.mrchip{font-size:12px;border-radius:4px;padding:1px 6px;white-space:nowrap;font-weight:600}
+.mr-fixes{background:var(--stain-wash);color:var(--stain)}.mr-partial{background:var(--med-wash);color:var(--med)}.mr-worse{background:var(--high-wash);color:var(--high)}
+.mrstate{border-radius:4px;padding:0 6px;font-weight:600}.v-active{background:var(--stain-wash);color:var(--stain)}.v-stale,.v-superseded{background:var(--med-wash);color:var(--med)}
 .fbody{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 16px;margin:0;padding:14px 16px 16px 102px}
 .fbody dt{color:var(--soft);font-size:13px}.fbody dd{margin:0;max-width:85ch}
 .locs{margin:0;padding:0;list-style:none}
@@ -1120,36 +1302,39 @@ const ex=document.getElementById('explorer');
 if(ex){
   const rows=[...ex.querySelectorAll('.frow')];
   const q=document.getElementById('q');
-  const st={sev:new Set(['High','Medium','Low']),stage:null,tracked:'all',q:''};
+  const st={sev:new Set(['High','Medium','Low']),stage:null,tracked:'all',mr:'all',q:''};
   const out=document.getElementById('shown');
   const empty=document.getElementById('ex-empty');
   function apply(animate){
     const before=new Map();
     if(animate&&motion())rows.forEach(r=>{if(!r.hidden)before.set(r,r.getBoundingClientRect().top)});
     let n=0;const fresh=[];
-    rows.forEach(r=>{const ok=st.sev.has(r.dataset.sev)&&(!st.stage||r.dataset.stage===st.stage)&&(st.tracked==='all'||r.dataset.tracked===st.tracked)&&(!st.q||r.dataset.q.includes(st.q));if(ok&&r.hidden)fresh.push(r);r.hidden=!ok;if(ok)n++});
+    rows.forEach(r=>{const ok=st.sev.has(r.dataset.sev)&&(!st.stage||r.dataset.stage===st.stage)&&(st.tracked==='all'||r.dataset.tracked===st.tracked)&&(st.mr==='all'||r.dataset.mr.split(' ').includes(st.mr))&&(!st.q||r.dataset.q.includes(st.q));if(ok&&r.hidden)fresh.push(r);r.hidden=!ok;if(ok)n++});
     const sb=st.stage&&document.querySelector('[data-stage-filter="'+CSS.escape(st.stage)+'"] .nname');
     out.textContent=`Showing ${n} of ${rows.length}`+(sb?` in ${sb.textContent}`:'');
     empty.hidden=n>0;
     document.querySelectorAll('[data-sev-filter]').forEach(b=>b.setAttribute('aria-pressed',st.sev.has(b.dataset.sevFilter)));
     document.querySelectorAll('[data-stage-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.stageFilter===st.stage));
     document.querySelectorAll('[data-tracked-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.trackedFilter===st.tracked));
+    document.querySelectorAll('[data-mr-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mrFilter===st.mr));
     document.querySelectorAll('.pipeline-filter').forEach(pl=>pl._rest&&pl._rest());
     if(animate&&motion()){
       before.forEach((top,r)=>{if(r.hidden)return;const dy=top-r.getBoundingClientRect().top;if(Math.abs(dy)>1)r.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],{duration:360,easing:EASE})});
       fresh.slice(0,30).forEach((r,i)=>r.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:300,delay:i*16,easing:EASE,fill:'backwards'}));
     }
   }
-  const resetTo=(o)=>{st.sev=new Set(o.sev||['High','Medium','Low']);st.stage=o.stage||null;st.tracked=o.tracked||'all';st.q='';q.value=''};
+  const resetTo=(o)=>{st.sev=new Set(o.sev||['High','Medium','Low']);st.stage=o.stage||null;st.tracked=o.tracked||'all';st.mr=o.mr||'all';st.q='';q.value=''};
   document.querySelectorAll('[data-sev-filter]').forEach(b=>b.addEventListener('click',()=>{const s=b.dataset.sevFilter;st.sev.has(s)?st.sev.delete(s):st.sev.add(s);apply(true)}));
   document.querySelectorAll('[data-stage-filter]').forEach(b=>b.addEventListener('click',()=>{st.stage=st.stage===b.dataset.stageFilter?null:b.dataset.stageFilter;apply(true)}));
   document.querySelectorAll('[data-tracked-filter]').forEach(b=>b.addEventListener('click',()=>{st.tracked=b.dataset.trackedFilter;apply(true)}));
+  document.querySelectorAll('[data-mr-filter]').forEach(b=>b.addEventListener('click',()=>{st.mr=b.dataset.mrFilter;apply(true)}));
   let qt;q.addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>{st.q=q.value.trim().toLowerCase();apply(true)},120)});
   document.getElementById('reset').addEventListener('click',()=>{resetTo({});apply(true)});
   const go=o=>{resetTo(o);apply(false);sel(document.getElementById('tab-matrix'))};
   document.querySelectorAll('[data-goto-stage]').forEach(b=>b.addEventListener('click',()=>go({stage:b.dataset.gotoStage})));
   document.querySelectorAll('[data-goto-sev]').forEach(b=>b.addEventListener('click',()=>go({sev:[b.dataset.gotoSev]})));
   document.querySelectorAll('[data-goto-untracked]').forEach(b=>b.addEventListener('click',()=>go({tracked:'no'})));
+  document.querySelectorAll('[data-goto-mr]').forEach(b=>b.addEventListener('click',()=>go({mr:b.dataset.gotoMr,sev:['High','Medium','Low']})));
   apply(false);
   window.openFinding=id=>{
     const r=document.getElementById(id);if(!r)return;

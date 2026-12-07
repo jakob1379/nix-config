@@ -315,6 +315,63 @@ class RenderReport(unittest.TestCase):
             self.assertEqual(run.returncode, 1)
             self.assertIn("statuses the report does not show: ['wontfix']", run.stdout)
 
+    def test_merge_requests_render_as_chips_filter_and_tab(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = write_fixture(root)
+            ctx = json.loads((a / "report-context.json").read_text())
+            ctx["merge_requests"] = {
+                "summary": "Read-only export.",
+                "rows": [
+                    {
+                        "iid": 7,
+                        "title": "Keep rows on import",
+                        "url": "https://example.invalid/mr/7",
+                        "verdict": "stale",
+                        "last_commit": "2026-01-01",
+                        "behind": 40,
+                        "conflicts": ["app/importer.py"],
+                    },
+                    {
+                        "iid": 8,
+                        "title": "Faster store",
+                        "verdict": "active",
+                        "behind": 0,
+                        "conflicts": [],
+                    },
+                ],
+            }
+            (a / "report-context.json").write_text(json.dumps(ctx))
+            edit_findings(
+                a,
+                lambda fs: (
+                    fs[0].update(
+                        merge_requests=[
+                            {
+                                "mr": 7,
+                                "coverage": "fixes",
+                                "evidence": "Raises instead.",
+                            }
+                        ]
+                    ),
+                    fs[1].update(
+                        merge_requests=[
+                            {"mr": 8, "coverage": "worse", "evidence": "Drops a check."}
+                        ]
+                    ),
+                ),
+            )
+            run = render(a, root / "r.html")
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            html = (root / "r.html").read_text()
+            self.assertIn("!7 fixes (stale)", html)
+            self.assertIn("!8 makes worse", html)
+            self.assertIn('data-mr="fix"', html)
+            self.assertIn('data-mr="nofix worse"', html)
+            self.assertIn('id="tab-mrs"', html)
+            self.assertIn('href="https://example.invalid/mr/7"', html)
+            self.assertIn("1 of 2</b><span>open MRs conflict with main", html)
+
 
 if __name__ == "__main__":
     unittest.main()

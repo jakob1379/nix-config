@@ -612,9 +612,14 @@ validating, also collect the issues the run can speak to: run-breaking defects
 filed at low priority or untriaged, open issues whose defect the current source
 no longer has, issues whose text no longer matches the code, and issues that
 contradict an accepted ADR. Each needs evidence from current source. They become
-the context's `tracker.groups`. When the tracker cannot be read, record why in
-the limitations, leave out each finding's `tracker` field, and set the context's
-`tracker` to `null`.
+the context's `tracker.groups`. Export the open merge or pull requests the same
+way, read-only, with their diffs. For each finding, record in `merge_requests`
+only the MRs whose diff, at the MR's head, fixes, partly fixes, or worsens that
+defect. Judge each MR's state from its last commit, its distance from `main`,
+and its conflicts with `main`, so the report can say whether a fix is actually
+on its way. When the tracker cannot be read, record why in the limitations,
+leave out each finding's `tracker` field, and set the context's `tracker` to
+`null`.
 
 A false positive or noise has status `dismissed`, on every kind of run and
 whatever the rules below would otherwise give it. Drop a `dismissed` finding

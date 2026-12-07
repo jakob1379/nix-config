@@ -35,6 +35,10 @@ The report is read at a glance first and in depth second.
   Expanding it shows what goes wrong, when it happens, the next action, the
   evidence, every location, the reporting lanes, and each lane's own write-up.
   Fixed findings and dismissed leads follow in their own lists.
+- **Merge Requests** (when the context lists them). Each open MR with its
+  activity, distance from main and conflicts, and the findings it fixes, partly
+  fixes, or makes worse. Finding rows carry the same as chips, and the findings
+  list filters on them.
 - **Issues** (when a tracker export exists). The groups of issues the run found
   worth acting on, each issue expandable to its title, state, labels and
   description, with links to the findings that cite it.
@@ -75,6 +79,10 @@ Each finding in `findings.json` may carry these optional fields for the report:
   bullet (`"F1"` for `- **F1 ...**`), or `"*"` for the whole file without its
   `# ` title. A reference never matches a longer one: `"1"` does not pick `1.2`.
   Ask each lane to number its items so the references hold.
+- `merge_requests`: open merge or pull requests whose diff changes the finding,
+  as
+  `[{"mr": <n>, "coverage": "fixes | partial | worse", "evidence": "<hunk or file:line in the MR>", "remaining": "<what stays open>"}]`.
+  An MR that only touches the file is not listed.
 
 `report-context.json` holds everything that is not a finding. Strings accept
 `` `code` `` and `**bold**`. In tracker fields, table cells and the issue
@@ -123,6 +131,23 @@ groups, `#<n>` becomes a link when the tracker export holds that issue.
         ]
       }
     ]
+  },
+  "merge_requests": {
+    "summary": "<how they were exported and checked>",
+    "rows": [
+      {
+        "iid": 7,
+        "title": "<title>",
+        "url": "<link>",
+        "draft": false,
+        "last_commit": "<date>",
+        "behind": 40,
+        "conflicts": ["<files that conflict with main>"],
+        "verdict": "active | stale | superseded",
+        "note": "<state in one or two sentences>"
+      }
+    ],
+    "notes": ["<observation across MRs>"]
   },
   "comparison": {
     "rows": [
