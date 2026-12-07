@@ -571,7 +571,11 @@ them again:
       "agreement": "<tool agreement or disagreement>",
       "action": "<recommended next action>",
       "classification": "<as above>",
-      "lanes": ["<each reporting tool or lane>"]
+      "lanes": ["<each reporting tool or lane>"],
+      "area": "<key of one report area>",
+      "gist": "<consequence in one sentence; required for High>",
+      "tracker": "<#n (state), or none; related #n>",
+      "analysis": [{ "lane": "<lane>", "file": "<artifact>", "ref": "<item>" }]
     }
   ]
 }
@@ -592,6 +596,25 @@ that failed, stopped early, or was skipped for any other reason.
 `impact`, `trigger`, `confidence`, `agreement` and `action` hold the items of
 the list above in full: a later run reports a carried-over finding from this
 record alone, without reading its source again.
+
+Give every finding the report fields that [report-design.md](report-design.md)
+defines: `area`, `analysis`, `gist` for every High finding, and `tracker` when
+the issue tracker was read. A carried-over finding keeps the ones it has.
+
+When the repository's issue tracker can be read with the host's CLI
+(`gh issue list --state all --json ...` or
+`glab issue list --all --output json`), export every issue once, read-only, to
+`.scanner-report-artifacts/issues.json` in the normalized shape
+[report-design.md](report-design.md) gives. Never create, edit, comment on, or
+close an issue. For each finding that is not `dismissed`, record the issue that
+covers the same defect, not merely the same topic, in `tracker`. While
+validating, also collect the issues the run can speak to: run-breaking defects
+filed at low priority or untriaged, open issues whose defect the current source
+no longer has, issues whose text no longer matches the code, and issues that
+contradict an accepted ADR. Each needs evidence from current source. They become
+the context's `tracker.groups`. When the tracker cannot be read, record why in
+the limitations, leave out each finding's `tracker` field, and set the context's
+`tracker` to `null`.
 
 A false positive or noise has status `dismissed`, on every kind of run and
 whatever the rules below would otherwise give it. Drop a `dismissed` finding
@@ -650,9 +673,18 @@ than a deterministic tool plus a model, and never sufficient alone for High.
 
 ## 7. Generate the HTML report
 
-Create `scanner-aggregate-report.html` as one self-contained HTML document with
-inline CSS and minimal inline JavaScript. Do not use external fonts, scripts,
-CDNs, images, or runtime requests.
+Write `.scanner-report-artifacts/report-context.json` as
+[report-design.md](report-design.md) defines, then render the report with the
+skill's renderer instead of writing HTML by hand:
+
+```bash
+python3 <skill dir>/scripts/render_report.py --check
+```
+
+It writes `scanner-aggregate-report.html` as one self-contained document with
+inline CSS and JavaScript and no external fonts, scripts, CDNs, images, or
+runtime requests. Its design, the views below, and the motion rules are in
+[report-design.md](report-design.md).
 
 Run the report's prose (summaries, explanations, recommendations) through
 `unslop`; leave quoted evidence, commands, code, and every string this workflow
@@ -663,20 +695,21 @@ Create these tabs, in order, skipping inactive conditional lanes:
 
 1. Overview
 2. Priority Matrix
-3. Tool Comparison
-4. One tab per active stack-profile tool, in profile order.
-5. Desloppify
-6. Graphify
-7. Architecture
-8. Ponytail (Audit and Debt sections)
-9. Code Review (OCR rules and Standards sections)
-10. Branch Delta
-11. Accessibility
-12. Frontend Design
-13. Motion
-14. Language Rubrics
-15. Runtime Hotspots
-16. Raw Sources
+3. Issues, when the issue tracker was read (the renderer adds it)
+4. Tool Comparison
+5. One tab per active stack-profile tool, in profile order.
+6. Desloppify
+7. Graphify
+8. Architecture
+9. Ponytail (Audit and Debt sections)
+10. Code Review (OCR rules and Standards sections)
+11. Branch Delta
+12. Accessibility
+13. Frontend Design
+14. Motion
+15. Language Rubrics
+16. Runtime Hotspots
+17. Raw Sources
 
 ### Overview
 
@@ -717,6 +750,10 @@ Baseline delta against <baseline commit>: <n> new, <n> still open, <n> fixed.
 ```
 
 Never invent a delta the baseline does not support.
+
+Lead the Overview with one headline sentence that states the consequence of the
+worst findings, in the reader's terms, and the area map. Keep run details, lane
+versions, limitations and skill coverage on the page but collapsed below them.
 
 ### Priority Matrix
 
@@ -766,12 +803,14 @@ output, and quote the evidence before claiming it passed.
 Run all applicable checks:
 
 1. Parse every generated JSON artifact. In `findings.json`, confirm every id is
-   unique, has a category, a path and an anchor, and holds no line number, and
-   that the report's High/Medium/Low counts match its `new` and `open` findings.
-2. Parse `scanner-aggregate-report.html` with Python's standard-library
-   `html.parser`.
-3. Verify all tab IDs, panel IDs, `aria-controls`, and `aria-labelledby` values
-   are unique and paired.
+   unique, has a category, a path and an anchor, and holds no line number.
+2. Run `render_report.py --check` and quote its result. It parses the report and
+   checks unique, paired tab and panel ids, severity counts against the `new`
+   and `open` findings, links to findings and tabs, analysis references,
+   external resources, finding statuses, and that all CSS motion sits behind the
+   reduced-motion block.
+3. Read the check's output in full: a problem it names is a failure, not a
+   warning.
 4. Search for stale SHAs, old dates, removed paths, placeholder scores, `TODO`,
    `TBD`, and sample data. The baseline commit, the paths of `fixed` findings,
    and text quoted from source are expected hits.

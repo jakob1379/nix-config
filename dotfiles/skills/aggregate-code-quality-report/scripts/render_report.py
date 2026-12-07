@@ -1,0 +1,1211 @@
+#!/usr/bin/env python3
+"""Render scanner-aggregate-report.html from findings.json and report-context.json.
+
+Standard library only. The design, the interaction model and both input schemas
+are described in references/report-design.md.
+
+    python3 render_report.py [--artifacts DIR] [--out FILE] [--check]
+
+--check renders, then validates the result and exits 1 on any problem.
+"""
+
+import argparse
+import collections
+import html
+import json
+import re
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+e = html.escape
+SEV = ["High", "Medium", "Low", "Advisory"]
+LIVE = ("new", "open")
+STATUSES = ("new", "open", "fixed", "dismissed")
+
+
+# ---------------------------------------------------------------- text helpers
+
+
+def inline(text):
+    """Escape, then render `code` and **bold**."""
+    s = e(str(text))
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    return re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+
+
+def render_md(lines):
+    out, para, in_ul = [], [], False
+
+    def flush():
+        nonlocal para
+        if para:
+            out.append("<p>" + inline(" ".join(para)) + "</p>")
+            para = []
+
+    for raw in lines:
+        line = raw.rstrip()
+        item = re.match(r"^\s*(?:[-*]|\d+\.)\s+(.*)", line)
+        if line.startswith("```"):
+            continue
+        if not line.strip() or line.strip() == "---":
+            flush()
+            if in_ul:
+                out.append("</ul>")
+                in_ul = False
+        elif line.startswith("#"):
+            flush()
+            if in_ul:
+                out.append("</ul>")
+                in_ul = False
+            out.append("<h4>" + inline(line.lstrip("#").strip()) + "</h4>")
+        elif item:
+            flush()
+            if not in_ul:
+                out.append("<ul>")
+                in_ul = True
+            out.append("<li>" + inline(item.group(1)) + "</li>")
+        elif in_ul and raw.startswith("  "):
+            out[-1] = out[-1][:-5] + " " + inline(line.strip()) + "</li>"
+        else:
+            para.append(line.strip())
+    flush()
+    if in_ul:
+        out.append("</ul>")
+    return "".join(out)
+
+
+def slug(fid):
+    return "f-" + re.sub(r"[^a-z0-9]+", "-", fid.lower()).strip("-")
+
+
+def short_loc(loc):
+    path, _, line = loc.rpartition(":")
+    return f"{path.rsplit('/', 1)[-1]}:{line}" if path else loc
+
+
+# ---------------------------------------------------------------- lane analysis
+
+
+class LaneArtifacts:
+    """Pull one item out of a lane's markdown artifact by its reference.
+
+    A reference matches, in order: a heading whose text starts with it
+    ("### 3. ...", "## Candidate 3: ..."), a numbered bold item ("3. **...**"),
+    a table row ("| A3 | ..."), or a bold bullet ("- **F1 ...**"). "*" takes the
+    whole file, without its "# " title line. "1" never matches "1.2".
+    """
+
+    def __init__(self, root):
+        self.root = root
+        self.cache = {}
+        self.missing = []
+
+    def lines(self, name):
+        if name not in self.cache:
+            p = self.root / name
+            self.cache[name] = p.read_text().splitlines() if p.is_file() else None
+        return self.cache[name]
+
+    def block(self, name, ref):
+        lines = self.lines(name)
+        if lines is None:
+            return None
+        if ref == "*":
+            return "md", lines[1:] if lines and lines[0].startswith("# ") else lines
+        r = re.escape(ref)
+        for i, line in enumerate(lines):
+            m = re.match(r"^(#{2,6})\s+" + r + r"(?=[\s:)]|\.(?:\s|$))", line)
+            if m:
+                level = len(m.group(1))
+                j = i + 1
+                while j < len(lines) and not re.match(rf"^#{{1,{level}}}\s", lines[j]):
+                    j += 1
+                return "md", lines[i:j]
+        for i, line in enumerate(lines):
+            if re.match(r"^" + r + r"\.\s+\*\*", line):
+                j = i + 1
+                while j < len(lines) and not re.match(
+                    r"^(\d+\.\s+\*\*|#|---)", lines[j]
+                ):
+                    j += 1
+                return "md", [re.sub(r"^\d+\.\s*", "", line)] + lines[i + 1 : j]
+        for i, line in enumerate(lines):
+            if re.match(r"^\|\s*" + r + r"(?![\w.])", line):
+                j = i
+                while j > 0 and not re.match(r"^\|\s*:?-", lines[j - 1]):
+                    j -= 1
+                head = (
+                    [c.strip() for c in lines[j - 2].strip().strip("|").split("|")]
+                    if j >= 2
+                    else []
+                )
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                return "table", (head, cells)
+        for i, line in enumerate(lines):
+            if re.match(r"^- \*\*" + r + r"(?![\w.])", line):
+                j = i + 1
+                while j < len(lines) and lines[j].startswith("  "):
+                    j += 1
+                return "md", [line[2:]] + lines[i + 1 : j]
+        return None
+
+    def html(self, finding):
+        parts = []
+        for ref in finding.get("analysis") or []:
+            got = self.block(ref["file"], str(ref["ref"]))
+            label = ref.get("lane") or ref["file"]
+            if not got:
+                self.missing.append((finding["id"], ref["file"], ref["ref"]))
+                continue
+            kind, data = got
+            if kind == "table":
+                head, cells = data
+                body = (
+                    "<dl class=lanedl>"
+                    + "".join(
+                        f"<dt>{e(h)}</dt><dd>{inline(c)}</dd>"
+                        for h, c in zip(head, cells)
+                        if h and h != "#"
+                    )
+                    + "</dl>"
+                )
+                title = f"{label}, item {ref['ref']}"
+            elif ref["ref"] == "*":
+                title = label
+                body = render_md(data) or "<p class=muted>The artifact is empty.</p>"
+            else:
+                first = re.sub(r"^#+\s*", "", data[0]).strip()
+                bold = re.match(r"^\*\*(.+?)\*\*", first)
+                first = bold.group(1) if bold else first
+                title = f"{label}: " + re.sub(r"\*\*|`", "", first)
+                body = render_md(data if bold else data[1:])
+            parts.append(
+                f"<details class=lane><summary>{e(title)}</summary><div class=lanebody>{body}</div></details>"
+            )
+        return parts
+
+
+# ---------------------------------------------------------------- report
+
+
+class Report:
+    def __init__(self, artifacts, ctx, doc):
+        self.A = artifacts
+        self.ctx = ctx
+        self.F = doc["findings"]
+        self.lanes = LaneArtifacts(artifacts)
+        areas = list(ctx.get("areas") or [])
+        keys = {a["key"] for a in areas}
+        if any(f.get("area") not in keys for f in self.F):
+            areas.append(
+                {"key": "other", "name": "Other", "desc": "Not tied to one area"}
+            )
+        self.areas = areas
+        self.area_name = {a["key"]: a["name"] for a in areas}
+        self.issues = {}
+        tr = ctx.get("tracker") or {}
+        if tr.get("export") and (artifacts / tr["export"]).is_file():
+            self.issues = {
+                int(i["iid"]): i
+                for i in json.loads((artifacts / tr["export"]).read_text())
+            }
+        self.live = [f for f in self.F if f["status"] in LIVE]
+        self.dismissed = [f for f in self.F if f["status"] == "dismissed"]
+        self.fixed = [f for f in self.F if f["status"] == "fixed"]
+        self.cnt = collections.Counter(f["severity"] for f in self.live)
+        self.tab_ids = set()
+
+    def area(self, f):
+        return f.get("area") if f.get("area") in self.area_name else "other"
+
+    def tracker(self, f):
+        return f.get("tracker") or ""
+
+    def untracked(self, f):
+        return self.tracker(f).lower().startswith("none")
+
+    def linkify(self, text):
+        def sub(m):
+            i = self.issues.get(int(m.group(1)))
+            if not i:
+                return m.group(0)
+            return f'<a href="{e(i["web_url"])}" title="{e(i["title"])} ({e(i["state"])})">#{m.group(1)}</a>'
+
+        return re.sub(r"#(\d{1,6})\b", sub, inline(text))
+
+    def chip(self, f):
+        t = self.tracker(f)
+        if not t:
+            return ""
+        if self.untracked(f):
+            rest = t[4:].lstrip("; ,")
+            return '<span class="chip chip-none">No issue</span>' + (
+                f"<span class=chip-rel>{self.linkify(rest)}</span>" if rest else ""
+            )
+        m = re.match(r"(#\d+)", t)
+        return f"<span class=chip>{self.linkify(m.group(1)) if m else inline(t)}</span>"
+
+    # -- finding rows
+    def lane_btns(self, names):
+        tabs = {l["name"]: l.get("tab") for l in self.ctx.get("lanes") or []}
+        out = []
+        for n in names:
+            t = tabs.get(n)
+            out.append(
+                f'<button type=button class=lanebtn data-goto-tab="{e(t)}">{e(n)}</button>'
+                if t
+                else f"<span class=lanebtn-static>{e(n)}</span>"
+            )
+        return " ".join(out)
+
+    def fbody(self, f, anchor):
+        rows = [
+            ("What goes wrong", inline(f["impact"])),
+            ("When it happens", inline(f["trigger"])),
+            ("Next action", inline(f["action"])),
+            ("Evidence", inline(f["agreement"])),
+        ]
+        if self.tracker(f):
+            rows.append(("Issue tracker", self.linkify(self.tracker(f))))
+        rows += [
+            (
+                "Locations",
+                "<ul class=locs>"
+                + "".join(f"<li><code>{e(l)}</code></li>" for l in f["locations"])
+                + "</ul>",
+            ),
+            ("Reported by", self.lane_btns(f["lanes"])),
+            (
+                "Confidence",
+                e(f["confidence"])
+                + f" <span class=muted>({e(f['classification'])})</span>",
+            ),
+            ("Status", e(f["status"])),
+            ("Finding id", f"<code>{e(f['id'])}</code>"),
+        ]
+        lanes = self.lanes.html(f)
+        extra = (
+            f"<div class=analysis><h4>Analysis from each lane ({len(lanes)})</h4>{''.join(lanes)}</div>"
+            if lanes
+            else ""
+        )
+        goto = (
+            ""
+            if anchor
+            else f'<p class=goto><button type=button class=linkbtn data-open-finding="{slug(f["id"])}">Show in the findings list</button></p>'
+        )
+        return (
+            "<dl class=fbody>"
+            + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in rows)
+            + "</dl>"
+            + extra
+            + goto
+        )
+
+    def frow(self, f, anchor=False):
+        sev, ar = f["severity"], self.area(f)
+        q = " ".join(
+            [
+                f["title"],
+                f["id"],
+                self.tracker(f),
+                " ".join(f["locations"]),
+                " ".join(f["lanes"]),
+                self.area_name[ar],
+            ]
+        ).lower()
+        status = ""
+        if self.ctx.get("incremental") and f["status"] in ("new", "open", "fixed"):
+            status = f'<span class="st st-{f["status"]}">{ {"new": "New", "open": "Still open", "fixed": "Fixed"}[f["status"]] }</span>'
+        idattr = f' id="{slug(f["id"])}"' if anchor else ""
+        gist = f"<span class=fgist>{inline(f['gist'])}</span>" if f.get("gist") else ""
+        return (
+            f'<article{idattr} class="frow sev-{sev.lower()}" data-sev="{sev}" data-stage="{e(ar)}" '
+            f'data-tracked="{"no" if self.untracked(f) else "yes"}" data-q="{e(q)}"><details><summary>'
+            f'<span class="pill p-{sev.lower()}">{sev}</span>'
+            f"<span class=ft><span class=ftitle>{inline(f['title'])}</span>{gist}"
+            f"<span class=fmeta>{status}<span class=stage-tag>{e(self.area_name[ar])}</span><code>{e(short_loc(f['locations'][0]) if f['locations'] else f['path'])}</code></span></span>"
+            f"<span class=fissue>{self.chip(f)}</span></summary>{self.fbody(f, anchor)}</details></article>"
+        )
+
+    def flist(self, rows, anchor=False, empty="Nothing here."):
+        rows = sorted(rows, key=lambda f: SEV.index(f["severity"]))
+        if not rows:
+            return f"<p class=muted>{e(empty)}</p>"
+        return (
+            "<div class=flist>" + "".join(self.frow(f, anchor) for f in rows) + "</div>"
+        )
+
+    # -- shared pieces
+    def kv(self, rows):
+        return (
+            "<dl class=kv>"
+            + "".join(
+                f"<div><dt>{inline(k)}</dt><dd>{inline(v)}</dd></div>" for k, v in rows
+            )
+            + "</dl>"
+        )
+
+    def table(self, cols, rows):
+        return (
+            "<div class=tw><table><thead><tr>"
+            + "".join(f"<th scope=col>{inline(c)}</th>" for c in cols)
+            + "</tr></thead><tbody>"
+            + "".join(
+                "<tr>" + "".join(f"<td>{self.linkify(c)}</td>" for c in r) + "</tr>"
+                for r in rows
+            )
+            + "</tbody></table></div>"
+        )
+
+    def artifact(self, name):
+        p = self.A / name
+        if not p.is_file():
+            return f"<p class=muted>{e(name)} was not produced.</p>"
+        return f"<details class=raw><summary>Full lane output: <code>{e(name)}</code></summary><pre>{e(p.read_text())}</pre></details>"
+
+    def pipeline(self, mode):
+        n = len(self.areas)
+        items = []
+        for idx, a in enumerate(self.areas):
+            rows = [f for f in self.live if self.area(f) == a["key"]]
+            ops = sorted(
+                (f for f in rows if f["severity"] != "Advisory"),
+                key=lambda f: SEV.index(f["severity"]),
+            )
+            c = {s: sum(1 for f in rows if f["severity"] == s) for s in SEV}
+            worst = next((s for s in SEV[:3] if c[s]), "none").lower()
+            dots = "".join(f'<i class="d d-{f["severity"].lower()}"></i>' for f in ops)
+            sr = ", ".join(f"{c[s]} {s.lower()}" for s in SEV if c[s]) or "no findings"
+            attr = (
+                f'data-goto-stage="{e(a["key"])}"'
+                if mode == "nav"
+                else f'data-stage-filter="{e(a["key"])}" aria-pressed="false"'
+            )
+            items.append(
+                f'<li class="node worst-{worst}" style="--i:{idx}"><button type=button class=nodebtn data-idx="{idx}" {attr} aria-label="{e(a["name"])}: {sr}">'
+                f"<span class=knot aria-hidden=true></span><span class=nname>{e(a['name'])}</span><span class=ndesc>{inline(a.get('desc', ''))}</span>"
+                f"<span class=dots aria-hidden=true>{dots}</span><span class=ncount aria-hidden=true>"
+                + (f"<b class=t-high>{c['High']} High</b>" if c["High"] else "")
+                + (
+                    f"<span>{len(ops)} total</span>"
+                    if ops
+                    else "<span class=muted>clear</span>"
+                )
+                + (
+                    f"<span class=muted>+{c['Advisory']} advisory</span>"
+                    if c["Advisory"]
+                    else ""
+                )
+                + "</span></button></li>"
+            )
+        return f'<ol class="pipeline pipeline-{mode}" style="--n:{n}" data-n="{n}" aria-label="Findings by area">{"".join(items)}</ol>'
+
+    # -- tabs
+    def overview(self):
+        ctx = self.ctx
+        counts = "".join(
+            f'<button type=button class="count c-{s.lower()}" data-goto-sev="{s}"><b>{self.cnt[s]}</b><span>{s}</span></button>'
+            for s in SEV
+        )
+        top = [f for f in self.live if f["severity"] == "High"]
+        head = "Fix first"
+        if not top:
+            top = [f for f in self.live if f["severity"] == "Medium"]
+            head = "No High findings. Start with these"
+        top = top[:5]
+        fix = "".join(
+            f"<li><details><summary><span class=fx-title>{inline(f['title'])}</span>"
+            + (
+                f"<span class=fx-gist>{inline(f['gist'])}</span>"
+                if f.get("gist")
+                else ""
+            )
+            + f"<span class=fx-meta><span class=stage-tag>{e(self.area_name[self.area(f)])}</span><code>{e(short_loc(f['locations'][0]) if f['locations'] else f['path'])}</code>"
+            f"{self.chip(f)}<span class=muted>{e(f['confidence'])} confidence</span></span>"
+            f"<span class=more>Show the analysis</span></summary>{self.fbody(f, False)}</details></li>"
+            for f in top
+        )
+        fixpanel = (
+            f"<div class=panel><h3>{head}</h3><ol class=fixfirst>{fix}</ol>"
+            f'<p><button type=button class=linkbtn data-goto-sev="{top[0]["severity"]}">Open them in the findings list</button></p></div>'
+            if top
+            else "<div class=panel><h3>Fix first</h3><p class=muted>No High or Medium findings.</p></div>"
+        )
+        side = []
+        tr = ctx.get("tracker")
+        if tr:
+            un = sum(
+                1
+                for f in self.live
+                if f["severity"] != "Advisory" and self.untracked(f)
+            )
+            tiles = [
+                f'<button type=button class="stat warn" data-goto-untracked><b>{un}</b><span>findings have no issue in {e(tr.get("name", "the tracker"))}</span><span class=go>List them</span></button>'
+            ]
+            for k, g in enumerate((tr.get("groups") or [])[:3]):
+                n = len(re.findall(r"#\d+", " ".join(r["issues"] for r in g["rows"])))
+                tiles.append(
+                    f'<button type=button class="stat{" warn" if g.get("warn") else ""}" data-goto-tab=issues data-goto-anchor="iss-{k}"><b>{n}</b><span>{inline(g.get("label", g["title"]))}</span><span class=go>See which</span></button>'
+                )
+            side.append(
+                f"<div class=panel><h3>Issue tracker</h3><div class=stats>{''.join(tiles)}</div></div>"
+            )
+        det = set(ctx.get("deterministic_lanes") or [])
+        highs = [f for f in self.live if f["severity"] == "High"]
+        chips = []
+        for l in ctx.get("lanes") or []:
+            st = l.get("status", "")
+            if st.startswith("not applicable"):
+                chips.append(f'<li class=na title="{e(st)}">{e(l["name"])}</li>')
+            else:
+                cls = (
+                    "fb"
+                    if "fallback" in st
+                    else "fail"
+                    if st.startswith("failed")
+                    else ""
+                )
+                if l.get("tab"):
+                    chips.append(
+                        f'<li><button type=button class="{cls}" data-goto-tab="{e(l["tab"])}" title="{e(st)}">{e(l["name"])}</button></li>'
+                    )
+                else:
+                    chips.append(
+                        f'<li class="notab {cls}" title="{e(st)}">{e(l["name"])}</li>'
+                    )
+        callout = (
+            f"<p class=big-callout><b>{sum(1 for f in highs if det & set(f['lanes']))} of {len(highs)}</b> High findings came from a deterministic scanner.</p>"
+            if highs and det
+            else ""
+        )
+        side.append(
+            f'<div class=panel><h3>Scanner coverage</h3>{callout}<ul class=lanes aria-label="Lanes">{"".join(chips)}</ul>'
+            "<p class=legend-note>Select a lane to see its output. Filled dot: ran. Amber: ran through a fallback. Red: failed. Hollow: not applicable.</p></div>"
+        )
+        details = [
+            f"<details class=raw><summary>Limitations and failures ({len(ctx.get('limitations') or [])})</summary><ul class=plain>"
+            + "".join(f"<li>{inline(l)}</li>" for l in ctx.get("limitations") or [])
+            + "</ul></details>",
+            "<details class=raw><summary>Lane status and versions</summary>"
+            + self.table(
+                ["Lane", "Status", "Version"],
+                [
+                    [l["name"], l.get("status", ""), l.get("version", "")]
+                    for l in ctx.get("lanes") or []
+                ],
+            )
+            + "</details>",
+            f"<details class=raw><summary>Skill coverage ({len(ctx.get('skills') or [])} rows)</summary>"
+            + self.table(
+                ["Skill", "Status", "Note"],
+                [
+                    [f"`{s['skill']}`", s.get("status", ""), s.get("note", "")]
+                    for s in ctx.get("skills") or []
+                ],
+            )
+            + "</details>",
+        ]
+        return (
+            f"<div class=verdict><div><h2>{inline(ctx.get('headline', ''))}</h2><p>{inline(ctx.get('subline', ''))}</p></div>"
+            f'<div class=counts role=group aria-label="Findings by severity. Select one to list them.">{counts}</div></div>'
+            f"<div class=mapcard><div class=maphead><h3>{inline(ctx.get('areas_title', 'Where the findings sit'))}</h3>"
+            '<div class=legend aria-hidden=true><span><i class="d d-high"></i>High</span><span><i class="d d-medium"></i>Medium</span><span><i class="d d-low"></i>Low</span></div></div>'
+            f"{self.pipeline('nav')}<p class=mapnote>Each dot is one finding. Select an area to list its findings.</p></div>"
+            f"<div class=grid2>{fixpanel}<div>{''.join(side)}</div></div>"
+            f"<h3>Run details</h3>{self.kv(ctx.get('run') or [])}"
+            f"<p class=callout><code>{e(ctx.get('baseline_line', ''))}</code></p>"
+            + "".join(details)
+        )
+
+    def matrix(self):
+        explorable = sorted(
+            self.live,
+            key=lambda f: (
+                SEV.index(f["severity"]),
+                [a["key"] for a in self.areas].index(self.area(f)),
+            ),
+        )
+        sc = collections.Counter(f["severity"] for f in explorable)
+        segs = "".join(
+            f'<button type=button data-sev-filter="{s}" aria-pressed="{"false" if s == "Advisory" else "true"}">{s}<span class=n>{sc[s]}</span></button>'
+            for s in SEV
+        )
+        tracked = (
+            '<div class=seg role=group aria-label="Issue tracker"><button type=button data-tracked-filter=all aria-pressed=true>All</button>'
+            "<button type=button data-tracked-filter=no aria-pressed=false>No issue</button><button type=button data-tracked-filter=yes aria-pressed=false>Has issue</button></div>"
+            if self.ctx.get("tracker")
+            else ""
+        )
+        out = [
+            f"<h2>Findings</h2><p class=lede>{len(explorable)} validated findings, most severe first. Select a row for impact, trigger, evidence, next action and each lane's analysis.</p>",
+            f'<div class=mapcard style="padding:10px 12px">{self.pipeline("filter")}</div>',
+            (
+                f'<div class=filters role=group aria-label="Filter findings"><div class=seg role=group aria-label=Severity>{segs}</div>{tracked}'
+                '<label class=sr-only for=q>Search findings</label><input id=q class=search type=search placeholder="Search title, file or issue number">'
+                "<button type=button class=linkbtn id=reset>Reset filters</button><span class=shown id=shown role=status aria-live=polite></span></div>"
+            ),
+            f"<div id=explorer>{self.flist(explorable, anchor=True)}<p class=empty id=ex-empty hidden>No findings match these filters.</p></div>",
+        ]
+        if self.fixed:
+            out.append(
+                f"<h3>Fixed since the baseline ({len(self.fixed)})</h3>"
+                + self.flist(self.fixed, anchor=True)
+            )
+        out.append(
+            f"<h3>Dismissed scanner leads ({len(self.dismissed)})</h3><p class=lede>Checked against source and rejected as noise or false positives.</p>"
+            + self.flist(self.dismissed, anchor=True)
+        )
+        return "".join(out)
+
+    def issues_tab(self):
+        tr = self.ctx["tracker"]
+        ops = [f for f in self.live if f["severity"] != "Advisory"]
+        un = [f for f in ops if self.untracked(f)]
+        tracked = [f for f in ops if not self.untracked(f)]
+        groups = tr.get("groups") or []
+        stats = [
+            f'<div class="stat warn"><b>{len(un)}</b><span>findings with no issue</span></div>',
+            f"<div class=stat><b>{len(tracked)}</b><span>findings already tracked</span></div>",
+        ]
+        for g in groups:
+            n = len(re.findall(r"#\d+", " ".join(r["issues"] for r in g["rows"])))
+            stats.append(
+                f'<div class="stat{" warn" if g.get("warn") else ""}"><b>{n}</b><span>{inline(g.get("label", g["title"]))}</span></div>'
+            )
+        out = [
+            f"<h2>{e(tr.get('name', 'Issue tracker'))} issues</h2><p class=lede>{inline(tr.get('summary', ''))}</p>",
+            f'<div class="stats wide">{"".join(stats)}</div>',
+        ]
+        for k, g in enumerate(groups):
+            rows = []
+            for r in g["rows"]:
+                nums = set(re.findall(r"#(\d+)", r["issues"]))
+                rel = [
+                    f
+                    for f in self.F
+                    if f["status"] != "dismissed"
+                    and nums & set(re.findall(r"#(\d+)", self.tracker(f)))
+                ]
+                relh = (
+                    "<div class=relf>"
+                    + "".join(
+                        f'<button type=button data-open-finding="{slug(f["id"])}">{inline(f["title"])}</button>'
+                        for f in rel
+                    )
+                    + "</div>"
+                    if rel
+                    else "<span class=muted>none</span>"
+                )
+                det = ""
+                for n in re.findall(r"#(\d+)", r["issues"]):
+                    i = self.issues.get(int(n))
+                    if i:
+                        desc = (i.get("description") or "")[:600]
+                        det += (
+                            f"<details class=lane><summary>#{n}: {e(i['title'])}</summary><div class=lanebody>"
+                            f'<p><a href="{e(i["web_url"])}">Open the issue</a>. State {e(i["state"])}, created {e(str(i.get("created", "")))}, updated {e(str(i.get("updated", "")))}. Labels: {e(", ".join(i.get("labels") or []) or "none")}.</p>'
+                            + (
+                                f"<p>{e(desc)}</p>"
+                                if desc
+                                else "<p class=muted>No description.</p>"
+                            )
+                            + "</div></details>"
+                        )
+                rows.append(
+                    f"<tr><td>{self.linkify(r['issues'])}</td><td>{inline(r['evidence'])}{det}</td><td>{relh}</td><td>{inline(r.get('checked_by', ''))}</td></tr>"
+                )
+            out.append(
+                f'<h3 id="iss-{k}">{inline(g["title"])}</h3><div class=tw><table><thead><tr><th scope=col>Issue</th><th scope=col>Evidence</th>'
+                f"<th scope=col>Related findings</th><th scope=col>Checked by</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+            )
+        out.append(f"<h3>Findings with no issue ({len(un)})</h3>" + self.flist(un))
+        out.append(
+            f"<h3>Findings already tracked ({len(tracked)})</h3>" + self.flist(tracked)
+        )
+        return "".join(out)
+
+    def comparison(self):
+        c = self.ctx.get("comparison") or {}
+
+        def tool(r):
+            if r.get("tab"):
+                return f'<button type=button data-goto-tab="{e(r["tab"])}">{e(r["tool"])}</button>'
+            return e(r["tool"])
+
+        rows = "".join(
+            f"<tr><td class=tool>{tool(r)}</td><td>{inline(r.get('purpose', ''))}</td>"
+            f"<td>{inline(r.get('headline', ''))}</td><td>{inline(r.get('blind_spots', ''))}</td></tr>"
+            for r in c.get("rows") or []
+        )
+        return (
+            "<h2>Tool comparison</h2><p class=lede>Scores are never averaged or compared across tools. Each tool answers a different question.</p>"
+            f"<div class=tw><table><thead><tr><th scope=col>Tool</th><th scope=col>Purpose</th><th scope=col>Headline</th><th scope=col>Blind spots seen here</th></tr></thead><tbody>{rows}</tbody></table></div>"
+            + (
+                f"<h3>Corroboration and contradiction</h3><ul class=plain>{''.join(f'<li>{inline(n)}</li>' for n in c.get('notes') or [])}</ul>"
+                if c.get("notes")
+                else ""
+            )
+            + (
+                f"<h3>Coverage gaps</h3><ul class=plain>{''.join(f'<li>{inline(n)}</li>' for n in c.get('gaps') or [])}</ul>"
+                if c.get("gaps")
+                else ""
+            )
+        )
+
+    def tool_tab(self, t):
+        out = [f"<h2>{e(t['label'])}</h2>"]
+        if t.get("intro"):
+            out.append(f"<p class=lede>{inline(t['intro'])}</p>")
+        if t.get("kv"):
+            out.append(self.kv(t["kv"]))
+        if t.get("commands"):
+            out.append(
+                self.table(
+                    ["Step", "Command", "Exit"],
+                    [
+                        [c.get("step", ""), f"`{c['command']}`", str(c.get("exit", ""))]
+                        for c in t["commands"]
+                    ],
+                )
+            )
+        lanes = set(t.get("lanes") or [])
+        if lanes:
+            rows = [f for f in self.F if lanes & set(f["lanes"])]
+            out.append(f"<h3>Findings ({len(rows)})</h3>" + self.flist(rows))
+        for tb in t.get("tables") or []:
+            out.append(
+                f"<h3>{inline(tb['title'])}</h3>"
+                + self.table(tb["columns"], tb["rows"])
+            )
+        if t.get("notes"):
+            out.append(
+                "<ul class=plain>"
+                + "".join(f"<li>{inline(n)}</li>" for n in t["notes"])
+                + "</ul>"
+            )
+        for a in t.get("artifacts") or []:
+            out.append(self.artifact(a))
+        return "".join(out)
+
+    def render(self):
+        tabs = [
+            ("overview", "Overview", self.overview()),
+            ("matrix", "Priority Matrix", self.matrix()),
+        ]
+        if self.ctx.get("tracker"):
+            tabs.append(("issues", "Issues", self.issues_tab()))
+        tabs.append(("tools", "Tool Comparison", self.comparison()))
+        first_ev = len(tabs)
+        for t in self.ctx.get("tabs") or []:
+            tabs.append((t["id"], t["label"], self.tool_tab(t)))
+        self.tab_ids = {t[0] for t in tabs}
+        nav = "".join(
+            f'<button type=button role=tab id="tab-{e(tid)}" class="{"ev ev-first" if i == first_ev else "ev" if i > first_ev else ""}" '
+            f'aria-controls="panel-{e(tid)}" aria-selected="{"true" if i == 0 else "false"}" tabindex="{0 if i == 0 else -1}">{e(label)}</button>'
+            for i, (tid, label, _) in enumerate(tabs)
+        )
+        panels = "".join(
+            f'<section role=tabpanel id="panel-{e(tid)}" aria-labelledby="tab-{e(tid)}" tabindex=0>{body}</section>'
+            for tid, _, body in tabs
+        )
+        title = (
+            self.ctx.get("title") or f"{self.ctx.get('repo', 'Repository')} code health"
+        )
+        return (
+            '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">'
+            f"<title>{e(title)}</title><style>{CSS}</style></head><body>"
+            f"<header class=mast><h1>{e(title)}</h1><span class=ref>{e(self.ctx.get('repo', ''))} at {e(str(self.ctx.get('commit', ''))[:12])}</span>"
+            f"<span class=ref>{e(self.ctx.get('generated', ''))}</span></header>"
+            f'<nav class=tabbar><div role=tablist aria-label="Report sections">{nav}</div></nav>'
+            f"<main>{panels}</main><script>{JS}</script></body></html>"
+        )
+
+
+# ---------------------------------------------------------------- validation
+
+
+def check(html_text, report):
+    problems = []
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.ids, self.tabs, self.panels, self.ext = [], [], [], []
+            self.open_targets, self.tab_targets = [], []
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if "id" in a:
+                self.ids.append(a["id"])
+            if a.get("role") == "tab":
+                self.tabs.append(a)
+            if a.get("role") == "tabpanel":
+                self.panels.append(a)
+            if tag in ("script", "link", "img", "iframe", "source") and (
+                a.get("src") or (tag == "link" and a.get("href"))
+            ):
+                self.ext.append(tag)
+            if "data-open-finding" in a:
+                self.open_targets.append(a["data-open-finding"])
+            if "data-goto-tab" in a:
+                self.tab_targets.append(a["data-goto-tab"])
+
+    p = P()
+    p.feed(html_text)
+    p.close()
+    ids = set(p.ids)
+    dup = [k for k, v in collections.Counter(p.ids).items() if v > 1]
+    if dup:
+        problems.append(f"duplicate ids: {dup[:10]}")
+    for t in p.tabs:
+        pan = [x for x in p.panels if x.get("id") == t.get("aria-controls")]
+        if len(pan) != 1 or pan[0].get("aria-labelledby") != t.get("id"):
+            problems.append(f"tab not paired with its panel: {t.get('id')}")
+    if p.ext:
+        problems.append(f"external resources: {p.ext}")
+    bad = sorted({x for x in p.open_targets if x not in ids})
+    if bad:
+        problems.append(f"links to missing findings: {bad[:10]}")
+    bad = sorted({x for x in p.tab_targets if f"tab-{x}" not in ids})
+    if bad:
+        problems.append(f"links to missing tabs: {bad}")
+    got = {
+        s: int(n)
+        for n, s in re.findall(
+            r'class="count c-\w+" data-goto-sev="\w+"><b>(\d+)</b><span>(\w+)</span>',
+            html_text,
+        )
+    }
+    for s in SEV:
+        if got.get(s) != report.cnt[s]:
+            problems.append(
+                f"{s} count shows {got.get(s)}, findings.json has {report.cnt[s]} new or open"
+            )
+    css = re.search(r"<style>(.*?)</style>", html_text, re.DOTALL).group(1)
+    gate = css.find("@media (prefers-reduced-motion:no-preference)")
+    if gate < 0:
+        problems.append(
+            "the stylesheet has no prefers-reduced-motion: no-preference block"
+        )
+    elif any(m.start() < gate for m in re.finditer(r"transition:|animation:", css)):
+        problems.append(
+            "CSS motion declared outside the prefers-reduced-motion: no-preference block"
+        )
+    for fid, f, ref in report.lanes.missing:
+        problems.append(f"analysis reference not found: {f} {ref} (finding {fid})")
+    ids_seen = [f["id"] for f in report.F]
+    if len(ids_seen) != len(set(ids_seen)):
+        problems.append("findings.json has duplicate ids")
+    unknown = sorted({f["status"] for f in report.F} - set(STATUSES))
+    if unknown:
+        problems.append(
+            f"findings.json has statuses the report does not show: {unknown}"
+        )
+    return problems
+
+
+# ---------------------------------------------------------------- design
+
+CSS = r"""
+:root{
+  --bench:#eceeec;--sheet:#fff;--ink:#17201d;--soft:#55625d;--rule:#d5dad7;--well:#f5f7f6;
+  --stain:#24566b;--stain-wash:#dfeaee;
+  --high:#b3261e;--high-wash:#f8e3e1;--med:#a86400;--med-wash:#fbeed8;--low:#3d5a99;--low-wash:#e3e9f6;--adv:#7b8782;--adv-wash:#e9ecea;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Mono",Menlo,Consolas,monospace;
+  --sans:"Inter var","Inter","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+  --ease-out:cubic-bezier(.22,1,.36,1);--ease-in-out:cubic-bezier(.65,0,.35,1);
+  color-scheme:light}
+@media (prefers-color-scheme:dark){:root{
+  --bench:#0f1412;--sheet:#171d1b;--ink:#e3e9e6;--soft:#9ba8a3;--rule:#2b3330;--well:#1c2320;
+  --stain:#86bcd0;--stain-wash:#1b2c33;
+  --high:#ff8a80;--high-wash:#3a1c1a;--med:#f0b04a;--med-wash:#352812;--low:#9db4f0;--low-wash:#1c2438;--adv:#8c9893;--adv-wash:#222a27;
+  color-scheme:dark}}
+*{box-sizing:border-box}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bench);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--stain);text-underline-offset:2px}
+code{font:12.5px/1.4 var(--mono)}
+.muted{color:var(--soft)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+h2{font-size:1.25rem;letter-spacing:-.01em;margin:0 0 .25rem}
+h3{font-size:1rem;margin:2rem 0 .5rem}
+p{max-width:75ch}
+:focus-visible{outline:2px solid var(--stain);outline-offset:2px;border-radius:4px}
+
+.mast{max-width:1240px;margin:0 auto;padding:22px 20px 10px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.mast h1{font-size:1.05rem;margin:0;font-weight:650}
+.mast .ref{font:12.5px var(--mono);color:var(--soft)}
+.tabbar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bench) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+[role=tablist]{position:relative;max-width:1240px;margin:0 auto;padding:0 12px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin}
+[role=tab]{font:inherit;font-size:14px;white-space:nowrap;background:none;border:0;border-bottom:2px solid transparent;padding:12px 10px 10px;color:var(--soft);cursor:pointer}
+[role=tab]:hover{color:var(--ink)}
+[role=tab][aria-selected=true]{color:var(--ink);border-color:var(--stain);font-weight:600}
+.js [role=tab][aria-selected=true]{border-bottom-color:transparent}
+[role=tab].ev{font-size:13px}
+[role=tab].ev-first{margin-left:14px;position:relative}
+[role=tab].ev-first::before{content:"";position:absolute;left:-8px;top:12px;bottom:12px;border-left:1px solid var(--rule)}
+.ink{position:absolute;bottom:0;left:0;width:0;height:2px;background:var(--stain);border-radius:2px;pointer-events:none}
+main{max-width:1240px;margin:0 auto;padding:24px 20px 80px}
+.js [role=tabpanel][hidden]{display:none}
+[role=tabpanel]{outline:none}
+section[role=tabpanel]+section[role=tabpanel]{margin-top:48px}
+.js section[role=tabpanel]+section[role=tabpanel]{margin-top:0}
+
+.verdict{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:end;margin-bottom:22px}
+.verdict h2{font-size:clamp(1.45rem,2.6vw,2.05rem);line-height:1.2;font-weight:680;letter-spacing:-.02em;max-width:24ch}
+.verdict p{color:var(--soft);margin:.6rem 0 0}
+.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.count{background:var(--sheet);padding:12px 14px;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.count:hover{background:var(--well);transform:translateY(-2px);box-shadow:0 6px 18px -10px rgba(0,0,0,.35);position:relative;z-index:1}
+.count b{display:block;font:600 2rem/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.count span{font-size:13px;color:var(--soft)}
+.c-high b{color:var(--high)}.c-medium b{color:var(--med)}.c-low b{color:var(--low)}.c-advisory b{color:var(--adv)}
+
+.mapcard{background:var(--sheet);border:1px solid var(--rule);border-radius:14px;padding:18px 18px 14px}
+.maphead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline;margin-bottom:10px}
+.maphead h3{margin:0}
+.legend{display:flex;gap:14px;font-size:12.5px;color:var(--soft);flex-wrap:wrap}
+.legend i{margin-right:5px;vertical-align:-1px}
+.pipeline{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));position:relative}
+.pipeline::before{content:"";position:absolute;left:calc(50% / var(--n));right:calc(50% / var(--n));top:21px;border-top:2px solid var(--rule)}
+.pipeline::after{content:"";position:absolute;left:calc(50% / var(--n));top:21px;height:2px;width:calc((100% - 100% / var(--n)) * var(--p,0));background:var(--stain);border-radius:2px;opacity:var(--po,0)}
+.node{position:relative;min-width:0}
+.nodebtn{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;width:100%;padding:12px 4px 10px;border-radius:10px;cursor:pointer}
+.knot{display:inline-block;width:20px;height:20px;border-radius:50%;background:var(--sheet);border:2px solid var(--rule);position:relative;z-index:1}
+.worst-high .knot{border-color:var(--high);background:var(--high);box-shadow:0 0 0 5px var(--high-wash),0 0 0 6px color-mix(in srgb,var(--high) 30%,transparent)}
+.worst-medium .knot{border-color:var(--med);background:var(--med-wash)}
+.worst-low .knot{border-color:var(--low);background:var(--low-wash)}
+.worst-high .nodebtn{background:linear-gradient(to bottom,color-mix(in srgb,var(--high-wash) 85%,transparent) 0,transparent 92%)}
+.worst-high .nname{color:var(--high)}
+.nname{font-weight:620;font-size:13.5px;line-height:1.25;margin-top:4px}
+.ndesc{font-size:11.5px;color:var(--soft);line-height:1.3;min-height:2.6em}
+.dots{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;max-width:72px;min-height:10px;margin-top:2px}
+.d{display:inline-block;width:8px;height:8px;border-radius:50%}
+.d-high{background:var(--high);width:11px;height:11px;box-shadow:0 0 0 2px var(--high-wash)}.d-medium{background:var(--med)}.d-low{background:var(--low)}.d-advisory{background:var(--adv)}
+.ncount{display:flex;flex-direction:column;font-size:11.5px;line-height:1.35;margin-top:2px}
+.t-high{display:inline-block;background:var(--high);color:#fff;border-radius:999px;padding:0 8px;margin:1px auto 2px;font-size:11.5px;font-weight:650}
+.mapnote{font-size:12.5px;color:var(--soft);margin:10px 2px 0}
+.nodebtn:hover,.nodebtn:focus-visible{background:var(--well);transform:translateY(-2px)}
+.worst-high .nodebtn:hover,.worst-high .nodebtn:focus-visible{background:var(--high-wash)}
+.nodebtn:hover .knot,.nodebtn:focus-visible .knot{transform:scale(1.2)}
+.nodebtn:hover .d,.nodebtn:focus-visible .d{transform:scale(1.25)}
+.pipeline:has(.nodebtn:hover) .nodebtn:not(:hover),
+.pipeline:has(.nodebtn[aria-pressed=true]) .nodebtn:not([aria-pressed=true]):not(:hover){opacity:.42}
+.nodebtn[aria-pressed=true]{background:var(--stain-wash);box-shadow:inset 0 0 0 1.5px var(--stain);transform:translateY(-2px)}
+.worst-high .nodebtn[aria-pressed=true]{background:var(--high-wash);box-shadow:inset 0 0 0 1.5px var(--high)}
+.nodebtn[aria-pressed=true] .knot{transform:scale(1.25)}
+
+.grid2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;margin-top:20px;align-items:start}
+.panel{background:var(--sheet);border:1px solid var(--rule);border-radius:14px;padding:18px}
+.panel h3{margin:0 0 .75rem}
+.panel+.panel{margin-top:20px}
+.fixfirst{list-style:none;margin:0;padding:0;counter-reset:f}
+.fixfirst>li{counter-increment:f;display:grid;grid-template-columns:28px 1fr;gap:4px 10px;padding:12px 0;border-top:1px solid var(--rule)}
+.fixfirst>li:first-child{border-top:0;padding-top:2px}
+.fixfirst>li::before{content:counter(f);grid-row:1 / span 3;font:600 13px/26px var(--mono);text-align:center;width:26px;height:26px;border-radius:50%;background:var(--high-wash);color:var(--high)}
+.fixfirst>li>details{grid-column:2}
+.fixfirst details summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.fixfirst details summary::-webkit-details-marker{display:none}
+.fixfirst details summary:hover .fx-title{color:var(--stain)}
+.fx-title{font-weight:620}.fx-gist{color:var(--soft);font-size:14px}
+.fx-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px;margin-top:2px}
+.more{font-size:12.5px;color:var(--stain);text-decoration:underline;text-underline-offset:2px}
+.fixfirst details[open] .more{display:none}
+.fixfirst .fbody,.fixfirst .analysis,.fixfirst .goto{padding:10px 0 0;grid-template-columns:120px minmax(0,1fr)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stats.wide{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));margin-bottom:8px}
+.stat{background:var(--well);border-radius:10px;padding:10px 12px}
+button.stat{all:unset;box-sizing:border-box;display:block;cursor:pointer;background:var(--well);border-radius:10px;padding:10px 12px}
+button.stat:hover{background:var(--stain-wash)}
+button.stat:focus-visible{outline:2px solid var(--stain);outline-offset:2px}
+.stat b{display:block;font:600 1.5rem/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.stat span{font-size:12.5px;color:var(--soft);line-height:1.3;display:block}
+.stat .go{font-size:12px;color:var(--stain);margin-top:4px}
+.stat.warn b{color:var(--high)}
+.big-callout{font-size:15px;line-height:1.45;margin:0 0 4px}
+.big-callout b{font:600 1.05em var(--mono)}
+.lanes{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.lanes button,.lanes li.na,.lanes li.notab{font-size:12px;padding:3px 8px;border-radius:999px;background:var(--well);display:flex;gap:6px;align-items:center}
+.lanes button{all:unset;cursor:pointer;font-size:12px;padding:3px 8px;border-radius:999px;background:var(--well);display:flex;gap:6px;align-items:center}
+.lanes button:hover{background:var(--stain-wash)}
+.lanes button:focus-visible{outline:2px solid var(--stain)}
+.lanes button::before,.lanes li.na::before,.lanes li.notab::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--stain)}
+.lanes .fb::before{background:var(--med)}.lanes .fail::before{background:var(--high)}
+.lanes li.na{color:var(--soft)}.lanes li.na::before{background:transparent;border:1px solid var(--adv)}
+.legend-note{color:var(--soft);font-size:12.5px;margin-bottom:0}
+.linkbtn{all:unset;color:var(--stain);cursor:pointer;font-size:13.5px;text-decoration:underline;text-underline-offset:2px}
+.linkbtn:focus-visible{outline:2px solid var(--stain);outline-offset:2px}
+
+.filters{position:sticky;top:46px;z-index:4;background:var(--bench);padding:12px 0 10px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border-bottom:1px solid var(--rule);margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--sheet)}
+.seg button{font:inherit;font-size:13px;border:0;background:none;color:var(--soft);padding:6px 10px;cursor:pointer;display:flex;gap:6px;align-items:center}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button[aria-pressed=true]{background:var(--stain-wash);color:var(--ink);font-weight:600}
+.seg .n{font:12px var(--mono);color:var(--soft)}
+.search{font:inherit;font-size:14px;padding:6px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink);min-width:220px;flex:1;max-width:340px}
+.shown{font-size:13px;color:var(--soft);margin-left:auto}
+.flist{display:flex;flex-direction:column;gap:6px}
+.frow{background:var(--sheet);border:1px solid var(--rule);border-left:4px solid var(--adv);border-radius:8px;scroll-margin-top:130px}
+.frow:hover{border-color:color-mix(in srgb,var(--stain) 35%,var(--rule))}
+.frow.sev-high{border-left-color:var(--high)}.frow.sev-medium{border-left-color:var(--med)}.frow.sev-low{border-left-color:var(--low)}
+.frow[hidden]{display:none}
+.frow.flash{box-shadow:0 0 0 3px var(--stain),0 10px 30px -12px color-mix(in srgb,var(--stain) 60%,transparent)}
+.frow>details>summary{list-style:none;display:grid;grid-template-columns:78px minmax(0,1fr) auto;gap:12px;align-items:start;padding:10px 40px 10px 12px;cursor:pointer;position:relative}
+.frow>details>summary::-webkit-details-marker{display:none}
+.frow>details>summary:hover{background:var(--well)}
+.frow>details[open]>summary{border-bottom:1px solid var(--rule)}
+.frow>details>summary::after,details.lane>summary::before,details.raw>summary::before{content:"";display:inline-block;width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.frow>details>summary::after{position:absolute;right:16px;top:16px;color:var(--soft)}
+.frow>details[open]>summary::after{transform:rotate(45deg)}
+.pill{display:inline-block;font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;text-align:center;margin-top:1px}
+.p-high{background:var(--high);color:#fff}.p-medium{background:var(--med-wash);color:var(--med)}.p-low{background:var(--low-wash);color:var(--low)}.p-advisory{background:var(--adv-wash);color:var(--soft)}
+@media (prefers-color-scheme:dark){.p-high,.t-high{color:#2a0c0a}}
+.ft{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ftitle{font-weight:600}.fgist{color:var(--soft);font-size:14px}
+.fmeta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--soft)}
+.stage-tag{background:var(--well);border-radius:4px;padding:0 6px}
+.st{border-radius:4px;padding:0 6px;font-weight:600}.st-new{background:var(--stain-wash);color:var(--stain)}.st-open{background:var(--med-wash);color:var(--med)}.st-fixed{background:var(--adv-wash)}
+.fissue{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12.5px;max-width:220px;text-align:right}
+.chip{font:12.5px var(--mono);background:var(--stain-wash);border-radius:4px;padding:1px 6px}
+.chip-none{font-family:var(--sans);background:var(--high-wash);color:var(--high);font-weight:600}
+.chip-rel{color:var(--soft)}
+.fbody{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 16px;margin:0;padding:14px 16px 16px 102px}
+.fbody dt{color:var(--soft);font-size:13px}.fbody dd{margin:0;max-width:85ch}
+.locs{margin:0;padding:0;list-style:none}
+.analysis{padding:0 16px 14px 102px}
+.analysis h4{font-size:13px;color:var(--soft);font-weight:600;margin:4px 0 8px}
+details.lane{border:1px solid var(--rule);border-radius:8px;margin:6px 0;background:var(--well)}
+details.lane>summary,details.raw>summary{list-style:none;cursor:pointer}
+details.lane>summary::-webkit-details-marker,details.raw>summary::-webkit-details-marker{display:none}
+details.lane>summary{padding:8px 12px;font-size:13.5px;font-weight:560}
+details.lane>summary:hover{background:var(--stain-wash)}
+details.lane[open]>summary{border-bottom:1px solid var(--rule)}
+details.lane>summary::before,details.raw>summary::before{margin-right:10px;vertical-align:1px;color:var(--stain)}
+details.lane[open]>summary::before,details.raw[open]>summary::before{transform:rotate(45deg)}
+.lanebody{padding:4px 14px 10px;font-size:14px}
+.lanebody p,.lanebody li{max-width:95ch}
+.lanebody h4{font-size:13.5px;margin:10px 0 4px}
+.lanebody ul{padding-left:1.1rem;margin:6px 0}
+dl.lanedl{display:grid;grid-template-columns:140px minmax(0,1fr);gap:6px 14px;margin:8px 0}
+dl.lanedl dt{color:var(--soft);font-size:13px}dl.lanedl dd{margin:0}
+.goto{padding:0 16px 14px 102px;margin:0}
+.lanebtn{font:inherit;font-size:13px;border:1px solid var(--rule);background:var(--sheet);color:var(--stain);border-radius:999px;padding:1px 9px;cursor:pointer;margin:0 4px 4px 0}
+.lanebtn:hover{background:var(--stain-wash)}
+.lanebtn-static{font-size:13px;color:var(--soft);margin-right:6px}
+.relf{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.relf button,td.tool button{all:unset;cursor:pointer;color:var(--stain);text-decoration:underline;text-underline-offset:2px}
+.relf button{font-size:13px}td.tool button{font-weight:600}
+.relf button:focus-visible,td.tool button:focus-visible{outline:2px solid var(--stain)}
+.empty{padding:24px;text-align:center;color:var(--soft);background:var(--sheet);border:1px dashed var(--rule);border-radius:8px}
+
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:12px 0}
+.kv div{background:var(--sheet);border:1px solid var(--rule);border-radius:8px;padding:8px 12px}
+.kv dt{font-size:12px;color:var(--soft)}.kv dd{margin:0;font-weight:550;word-break:break-word}
+.tw{overflow-x:auto;margin:8px 0 16px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:7px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule)}
+tr:last-child td{border-bottom:0}
+thead th{font-weight:600;color:var(--soft);font-size:12.5px;background:var(--well)}
+td code{word-break:break-all}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--well);border:1px solid var(--rule);border-radius:8px;padding:12px;font:12px/1.5 var(--mono);max-height:560px;overflow:auto}
+details.raw{margin:14px 0}
+details.raw>summary{color:var(--stain);font-size:14px}
+.lede{color:var(--soft);margin:.25rem 0 1rem}
+.callout{background:var(--sheet);border:1px solid var(--rule);border-left:4px solid var(--stain);border-radius:8px;padding:10px 14px;margin:12px 0}
+ul.plain{padding-left:1.1rem}ul.plain li{margin:.3rem 0;max-width:90ch}
+
+@media (max-width:1000px){
+  .verdict,.grid2{grid-template-columns:1fr}
+  .pipeline{grid-template-columns:1fr;gap:2px}
+  .pipeline::before{left:21px;right:auto;top:20px;bottom:20px;border-top:0;border-left:2px solid var(--rule)}
+  .pipeline::after{left:21px;top:20px;width:2px;height:calc((100% - 40px) * var(--p,0))}
+  .nodebtn{display:grid;grid-template-columns:22px minmax(0,1fr) auto;grid-template-areas:"k n c" "k s c" "k d c";align-items:center;text-align:left;gap:0 12px;padding:8px 10px}
+  .knot{grid-area:k}.nname{grid-area:n;margin:0}.ndesc{grid-area:s;min-height:0}.dots{grid-area:d;justify-content:flex-start;max-width:none}.ncount{grid-area:c;text-align:right}
+  .nodebtn:hover,.nodebtn:focus-visible,.nodebtn[aria-pressed=true]{transform:translateX(3px)}
+}
+@media (max-width:640px){
+  main{padding:16px 16px 60px}.mast{padding:16px 16px 8px}
+  .counts{grid-template-columns:repeat(2,1fr)}
+  .frow>details>summary{grid-template-columns:minmax(0,1fr);gap:6px}
+  .pill{justify-self:start}
+  .fissue{align-items:flex-start;text-align:left;max-width:none}
+  .fbody,.fixfirst .fbody{grid-template-columns:1fr;padding:12px 14px}
+  .analysis,.goto{padding:0 14px 12px}
+  dl.lanedl{grid-template-columns:1fr}
+  .fbody dt{margin-top:4px}
+  .search{max-width:none;min-width:0;flex:1 1 100%;order:3}
+  .shown{margin-left:0}
+  .filters{top:44px}
+}
+@media print{.tabbar,.filters{display:none}.js [role=tabpanel][hidden]{display:block}}
+
+/* Every transition and animation lives in this block, so readers who ask for reduced motion get none. */
+@media (prefers-reduced-motion:no-preference){
+  html{scroll-behavior:smooth}
+  .count,.nodebtn,.knot,.d,.nname,.frow>details>summary,.lanebtn,.seg button,button.stat,.lanes button,[role=tab],
+  details.lane>summary,.chip,.linkbtn,.relf button,td.tool button,.search,.stat{
+    transition:background-color .2s var(--ease-out),color .2s var(--ease-out),border-color .2s var(--ease-out),
+      box-shadow .3s var(--ease-out),transform .3s var(--ease-out),opacity .3s var(--ease-out)}
+  .frow{transition:box-shadow .9s var(--ease-out),border-color .2s var(--ease-out)}
+  .frow>details>summary::after,details.lane>summary::before,details.raw>summary::before{transition:transform .28s var(--ease-out)}
+  .pipeline::after{transition:width .5s var(--ease-out),height .5s var(--ease-out),opacity .3s var(--ease-out)}
+  .ink{transition:left .34s var(--ease-out),width .34s var(--ease-out)}
+  .search:focus{box-shadow:0 0 0 3px var(--stain-wash)}
+  .pipeline.intro::before{animation:rail .7s var(--ease-in-out) both}
+  .pipeline.intro .knot{animation:knot .45s var(--ease-out) both;animation-delay:calc(120ms + var(--i) * 55ms)}
+  .pipeline.intro .nname,.pipeline.intro .ndesc,.pipeline.intro .ncount{animation:rise .45s var(--ease-out) both;animation-delay:calc(160ms + var(--i) * 55ms)}
+  .pipeline.intro .dots{animation:rise .45s var(--ease-out) both;animation-delay:calc(260ms + var(--i) * 55ms)}
+  .pipeline.intro .worst-high .knot{animation:knot .45s var(--ease-out) both,pulse 1.1s var(--ease-out) both;animation-delay:calc(120ms + var(--i) * 55ms),calc(700ms + var(--i) * 40ms)}
+}
+@keyframes rail{from{transform:scaleX(0);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
+@keyframes knot{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes rise{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--high) 45%,transparent)}70%{box-shadow:0 0 0 12px transparent}100%{box-shadow:0 0 0 5px var(--high-wash),0 0 0 6px color-mix(in srgb,var(--high) 30%,transparent)}}
+@media (max-width:1000px){@keyframes rail{from{transform:scaleY(0);transform-origin:top}to{transform:scaleY(1);transform-origin:top}}}
+"""
+
+JS = r"""
+document.documentElement.classList.add('js');
+const H0=location.hash.slice(1);
+const RM=matchMedia('(prefers-reduced-motion: reduce)');
+const motion=()=>!RM.matches;
+const EASE='cubic-bezier(.22,1,.36,1)';
+const tabs=[...document.querySelectorAll('[role=tab]')];
+const tablist=document.querySelector('[role=tablist]');
+const ink=document.createElement('span');ink.className='ink';ink.setAttribute('aria-hidden','true');tablist.appendChild(ink);
+const moveInk=t=>{ink.style.left=t.offsetLeft+'px';ink.style.width=t.offsetWidth+'px'};
+let ready=false;
+function sel(t,focus,keep){
+  let shown=null;
+  tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;const p=document.getElementById(x.getAttribute('aria-controls'));if(on&&p.hidden)shown=p;p.hidden=!on});
+  if(focus)t.focus({preventScroll:true});
+  try{history.replaceState(null,'','#'+t.id)}catch(e){}
+  if(!keep)window.scrollTo({top:0,behavior:'instant'});
+  if(shown&&ready&&motion())shown.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:300,easing:EASE});
+  const r=t.getBoundingClientRect(),lr=tablist.getBoundingClientRect();
+  if(r.left<lr.left||r.right>lr.right)tablist.scrollTo({left:t.offsetLeft-24,behavior:motion()?'smooth':'auto'});
+  moveInk(t);
+}
+tabs.forEach((t,i)=>{t.addEventListener('click',()=>sel(t));t.addEventListener('keydown',ev=>{let j=null;if(ev.key==='ArrowRight')j=(i+1)%tabs.length;else if(ev.key==='ArrowLeft')j=(i-1+tabs.length)%tabs.length;else if(ev.key==='Home')j=0;else if(ev.key==='End')j=tabs.length-1;if(j!==null){ev.preventDefault();sel(tabs[j],true)}})});
+sel(tabs.find(t=>t.id===H0)||tabs[0]);
+addEventListener('resize',()=>moveInk(tabs.find(t=>t.getAttribute('aria-selected')==='true')));
+
+function animDetails(d){
+  const s=d.querySelector(':scope > summary');
+  const closing=d._closing;
+  if(d._a){d._a.cancel();d._a=null}
+  const opening=closing?true:!d.open;
+  const start=d.getBoundingClientRect().height;
+  d._closing=false;
+  if(opening)d.open=true;
+  const end=opening?d.getBoundingClientRect().height:s.offsetHeight+(d.offsetHeight-d.clientHeight);
+  d.style.overflow='hidden';
+  const a=d.animate({height:[start+'px',end+'px']},{duration:opening?320:240,easing:EASE});
+  d._a=a;d._closing=!opening;
+  if(opening)[...d.children].filter(c=>c!==s).forEach(c=>c.animate([{opacity:0,transform:'translateY(-6px)'},{opacity:1,transform:'none'}],{duration:320,easing:EASE}));
+  a.onfinish=()=>{if(!opening)d.open=false;d.style.overflow='';d._a=null;d._closing=false};
+}
+
+document.querySelectorAll('.pipeline').forEach(pl=>{
+  const btns=[...pl.querySelectorAll('.nodebtn')];
+  const last=Math.max(1,(+pl.dataset.n||1)-1);
+  const rail=(idx,on)=>{if(idx!==null)pl.style.setProperty('--p',idx/last);pl.style.setProperty('--po',on?1:0)};
+  pl._rest=()=>{const s=btns.find(b=>b.getAttribute('aria-pressed')==='true');s?rail(+s.dataset.idx,true):rail(null,false)};
+  btns.forEach(b=>{['pointerenter','focus'].forEach(t=>b.addEventListener(t,()=>rail(+b.dataset.idx,true)));['pointerleave','blur'].forEach(t=>b.addEventListener(t,pl._rest))});
+});
+
+const ex=document.getElementById('explorer');
+if(ex){
+  const rows=[...ex.querySelectorAll('.frow')];
+  const q=document.getElementById('q');
+  const st={sev:new Set(['High','Medium','Low']),stage:null,tracked:'all',q:''};
+  const out=document.getElementById('shown');
+  const empty=document.getElementById('ex-empty');
+  function apply(animate){
+    const before=new Map();
+    if(animate&&motion())rows.forEach(r=>{if(!r.hidden)before.set(r,r.getBoundingClientRect().top)});
+    let n=0;const fresh=[];
+    rows.forEach(r=>{const ok=st.sev.has(r.dataset.sev)&&(!st.stage||r.dataset.stage===st.stage)&&(st.tracked==='all'||r.dataset.tracked===st.tracked)&&(!st.q||r.dataset.q.includes(st.q));if(ok&&r.hidden)fresh.push(r);r.hidden=!ok;if(ok)n++});
+    const sb=st.stage&&document.querySelector('[data-stage-filter="'+CSS.escape(st.stage)+'"] .nname');
+    out.textContent=`Showing ${n} of ${rows.length}`+(sb?` in ${sb.textContent}`:'');
+    empty.hidden=n>0;
+    document.querySelectorAll('[data-sev-filter]').forEach(b=>b.setAttribute('aria-pressed',st.sev.has(b.dataset.sevFilter)));
+    document.querySelectorAll('[data-stage-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.stageFilter===st.stage));
+    document.querySelectorAll('[data-tracked-filter]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.trackedFilter===st.tracked));
+    document.querySelectorAll('.pipeline-filter').forEach(pl=>pl._rest&&pl._rest());
+    if(animate&&motion()){
+      before.forEach((top,r)=>{if(r.hidden)return;const dy=top-r.getBoundingClientRect().top;if(Math.abs(dy)>1)r.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],{duration:360,easing:EASE})});
+      fresh.slice(0,30).forEach((r,i)=>r.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:300,delay:i*16,easing:EASE,fill:'backwards'}));
+    }
+  }
+  const resetTo=(o)=>{st.sev=new Set(o.sev||['High','Medium','Low']);st.stage=o.stage||null;st.tracked=o.tracked||'all';st.q='';q.value=''};
+  document.querySelectorAll('[data-sev-filter]').forEach(b=>b.addEventListener('click',()=>{const s=b.dataset.sevFilter;st.sev.has(s)?st.sev.delete(s):st.sev.add(s);apply(true)}));
+  document.querySelectorAll('[data-stage-filter]').forEach(b=>b.addEventListener('click',()=>{st.stage=st.stage===b.dataset.stageFilter?null:b.dataset.stageFilter;apply(true)}));
+  document.querySelectorAll('[data-tracked-filter]').forEach(b=>b.addEventListener('click',()=>{st.tracked=b.dataset.trackedFilter;apply(true)}));
+  let qt;q.addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>{st.q=q.value.trim().toLowerCase();apply(true)},120)});
+  document.getElementById('reset').addEventListener('click',()=>{resetTo({});apply(true)});
+  const go=o=>{resetTo(o);apply(false);sel(document.getElementById('tab-matrix'))};
+  document.querySelectorAll('[data-goto-stage]').forEach(b=>b.addEventListener('click',()=>go({stage:b.dataset.gotoStage})));
+  document.querySelectorAll('[data-goto-sev]').forEach(b=>b.addEventListener('click',()=>go({sev:[b.dataset.gotoSev]})));
+  document.querySelectorAll('[data-goto-untracked]').forEach(b=>b.addEventListener('click',()=>go({tracked:'no'})));
+  apply(false);
+  window.openFinding=id=>{
+    const r=document.getElementById(id);if(!r)return;
+    if(ex.contains(r)&&r.hidden){resetTo({sev:['High','Medium','Low',r.dataset.sev]});apply(false)}
+    sel(document.getElementById('tab-matrix'),false,true);
+    r.querySelector('details').open=true;
+    requestAnimationFrame(()=>{r.scrollIntoView({block:'start',behavior:ready&&motion()?'smooth':'auto'});r.classList.add('flash');setTimeout(()=>r.classList.remove('flash'),1600)});
+    try{history.replaceState(null,'','#'+id)}catch(e){}
+  };
+}
+document.addEventListener('click',ev=>{
+  const of=ev.target.closest('[data-open-finding]');if(of){ev.preventDefault();window.openFinding&&window.openFinding(of.dataset.openFinding);return}
+  const gt=ev.target.closest('[data-goto-tab]');if(gt){ev.preventDefault();const t=document.getElementById('tab-'+gt.dataset.gotoTab);if(t){const a=gt.dataset.gotoAnchor&&document.getElementById(gt.dataset.gotoAnchor);sel(t,false,!!a);if(a)requestAnimationFrame(()=>a.scrollIntoView({block:'start',behavior:motion()?'smooth':'auto'}))}return}
+  const s=ev.target.closest('summary');
+  if(s&&motion()&&!ev.target.closest('a,button')&&s.parentElement.tagName==='DETAILS'){ev.preventDefault();animDetails(s.parentElement)}
+});
+if(H0.startsWith('f-')&&window.openFinding)window.openFinding(H0);
+const intro=document.querySelector('#panel-overview:not([hidden]) .pipeline');
+if(intro&&motion()){intro.classList.add('intro');setTimeout(()=>intro.classList.remove('intro'),2200)}
+requestAnimationFrame(()=>{ready=true});
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--artifacts", default=".scanner-report-artifacts", type=Path)
+    ap.add_argument("--out", default="scanner-aggregate-report.html", type=Path)
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="validate the rendered report and exit 1 on problems",
+    )
+    args = ap.parse_args()
+    inputs = {}
+    for name in ("findings.json", "report-context.json"):
+        path = args.artifacts / name
+        try:
+            inputs[name] = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError) as err:
+            sys.exit(f"cannot read {path}: {err}")
+    doc, ctx = inputs["findings.json"], inputs["report-context.json"]
+    report = Report(args.artifacts, ctx, doc)
+    text = report.render()
+    args.out.write_text(text)
+    print(
+        f"wrote {args.out}: "
+        + ", ".join(f"{report.cnt[s]} {s}" for s in SEV)
+        + f", {len(report.dismissed)} dismissed, {len(report.fixed)} fixed"
+    )
+    if args.check:
+        problems = check(text, report)
+        for p in problems:
+            print("problem:", p)
+        print("check:", "failed" if problems else "passed")
+        sys.exit(1 if problems else 0)
+
+
+if __name__ == "__main__":
+    main()
