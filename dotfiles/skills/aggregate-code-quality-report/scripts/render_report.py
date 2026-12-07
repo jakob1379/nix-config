@@ -758,6 +758,7 @@ class Report:
         ]
         words = {"fixes": "Fixes", "partial": "Partly fixes", "worse": "Makes worse"}
         grid_rows = []
+        span = max((int(r.get("behind") or 0) for r in rows), default=0) + 1
         for r in rows:
             refs = sorted(
                 linked.get(int(r["iid"]), []),
@@ -805,7 +806,7 @@ class Report:
                         ),
                         r["title"],
                     ),
-                    (", ".join(state), rank * 100000 + int(r.get("behind") or 0)),
+                    (", ".join(state), rank * span + int(r.get("behind") or 0)),
                     (rel, len(refs)),
                 ]
             )
@@ -1569,7 +1570,6 @@ addEventListener('resize',()=>moveInk(topOf(current)));
 
 document.querySelectorAll('table.sortable').forEach(t=>{
   const ths=[...t.tHead.rows[0].cells];
-  [...t.tBodies[0].rows].forEach((r,i)=>{r._i=i});
   ths.forEach((th,ci)=>{
     const b=th.querySelector('.sortbtn');if(!b)return;
     b.addEventListener('click',()=>{
@@ -1577,6 +1577,7 @@ document.querySelectorAll('table.sortable').forEach(t=>{
       ths.forEach(x=>{if(x.hasAttribute('aria-sort'))x.setAttribute('aria-sort','none')});
       th.setAttribute('aria-sort',dir);
       const body=t.tBodies[0],rows=[...body.rows],num=th.dataset.type==='num';
+      rows.forEach((r,i)=>{r._i=i});
       const key=r=>{const v=r.cells[ci]?(r.cells[ci].dataset.sort??r.cells[ci].textContent.trim()):'';return num?parseFloat(v):v};
       const before=motion()?new Map(rows.map(r=>[r,r.getBoundingClientRect().top])):null;
       rows.sort((a,b)=>{const x=key(a),y=key(b);let c;
