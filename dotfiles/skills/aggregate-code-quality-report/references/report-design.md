@@ -42,8 +42,13 @@ The report is read at a glance first and in depth second.
 - **Issues** (when a tracker export exists). The groups of issues the run found
   worth acting on, each issue expandable to its title, state, labels and
   description, with links to the findings that cite it.
-- **Tool Comparison and evidence tabs.** One tab per lane in workflow order,
-  after a divider in the tab bar.
+- **Menu bar.** Overview and Priority Matrix stand alone. Every other section
+  sits in a category dropdown: Tracking holds Issues and Merge Requests, and
+  each context tab's `group` names its category, such as Scanners, Structure,
+  Reviews or Interface. A tab with no `group` stands alone. Tool Comparison
+  opens the category named by `comparison_group` (default: the first group).
+  Each menu item shows the tool's run status and how many open findings it
+  reported; the category button shows which tool is open.
 
 Everything a reader can point at leads somewhere: a count or an area filters the
 list; a tracker tile opens its issue group; a lane chip, a tool name, or a
@@ -162,10 +167,12 @@ groups, `#<n>` becomes a link when the tracker export holds that issue.
     "notes": ["<corroboration or contradiction>"],
     "gaps": ["<coverage gap for an unprofiled or under-threshold stack>"]
   },
+  "comparison_group": "<category that opens with Tool Comparison>",
   "tabs": [
     {
       "id": "<tab id>",
       "label": "<tab label>",
+      "group": "<menu category, such as Scanners; omit to stand alone>",
       "intro": "<one line>",
       "kv": [["Version", "<version>"]],
       "commands": [

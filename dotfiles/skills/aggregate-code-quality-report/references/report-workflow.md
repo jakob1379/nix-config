@@ -696,7 +696,8 @@ Run the report's prose (summaries, explanations, recommendations) through
 says to state or copy verbatim untouched. Draw any chart following `dataviz`, as
 inline SVG with no library.
 
-Create these tabs, in order, skipping inactive conditional lanes:
+Create these sections, in order, skipping inactive conditional lanes. The menu
+bar groups them by the `group` each context tab names:
 
 1. Overview
 2. Priority Matrix
@@ -790,12 +791,18 @@ concise raw excerpts, redaction notes, Git revision metadata, stack-detection
 counts, and the paths of any proposed stack profiles. Do not embed huge JSON
 documents; name or link local artifact paths and summarize relevant evidence.
 
-### Accessible tab behavior
+### Accessible navigation
 
-- Use stable button IDs.
-- Use `role="tablist"`, `role="tab"`, and `role="tabpanel"`.
-- Pair `aria-controls`, `aria-labelledby`, and `aria-selected` correctly.
-- Support Left, Right, Home, and End keyboard navigation.
+The renderer groups the sections above into a menu bar: Overview and Priority
+Matrix stand alone, and each category from the context's tab `group` is a
+dropdown of its tools. It follows the disclosure-navigation pattern:
+
+- Use stable button IDs. Each menu item labels its panel through
+  `aria-labelledby`, and marks the shown one with `aria-current="page"`.
+- Each category button sets `aria-expanded` and `aria-controls` on its menu.
+- Left and Right move between top-level items. Down and Up open a menu and move
+  through it, Home and End jump to its ends, and Escape closes it and returns
+  focus.
 - Avoid clipped or overlapping text at desktop and mobile widths.
 - Render every panel visible and let JavaScript hide the inactive ones, so all
   content stays readable if JavaScript fails.
@@ -810,10 +817,10 @@ Run all applicable checks:
 1. Parse every generated JSON artifact. In `findings.json`, confirm every id is
    unique, has a category, a path and an anchor, and holds no line number.
 2. Run `render_report.py --check` and quote its result. It parses the report and
-   checks unique, paired tab and panel ids, severity counts against the `new`
-   and `open` findings, links to findings and tabs, analysis references,
-   external resources, finding statuses, and that all CSS motion sits behind the
-   reduced-motion block.
+   checks unique ids, menu items paired with their panels, menu buttons paired
+   with their menus, severity counts against the `new` and `open` findings,
+   links to findings and tabs, analysis references, external resources, finding
+   statuses, and that all CSS motion sits behind the reduced-motion block.
 3. Read the check's output in full: a problem it names is a failure, not a
    warning.
 4. Search for stale SHAs, old dates, removed paths, placeholder scores, `TODO`,

@@ -372,6 +372,28 @@ class RenderReport(unittest.TestCase):
             self.assertIn('href="https://example.invalid/mr/7"', html)
             self.assertIn("1 of 2</b><span>open MRs conflict with main", html)
 
+    def test_grouped_tabs_render_as_a_dropdown_menu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = write_fixture(root)
+            ctx = json.loads((a / "report-context.json").read_text())
+            for t in ctx["tabs"]:
+                if t["id"] in ("lane-a", "lane-b"):
+                    t["group"] = "Lanes"
+            ctx["comparison_group"] = "Lanes"
+            (a / "report-context.json").write_text(json.dumps(ctx))
+            run = render(a, root / "r.html")
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            html = (root / "r.html").read_text()
+            self.assertIn(
+                'id="grp-lanes" aria-expanded=false aria-controls="menu-lanes"', html
+            )
+            menu = html.split('id="menu-lanes">')[1].split("</ul>")[0]
+            self.assertLess(menu.index('id="tab-tools"'), menu.index('id="tab-lane-a"'))
+            self.assertIn('id="tab-lane-b"', menu)
+            self.assertIn("3 open</span>", menu)
+            self.assertNotIn('id="tab-raw"', menu)
+
 
 if __name__ == "__main__":
     unittest.main()

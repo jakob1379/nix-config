@@ -866,28 +866,132 @@ class Report:
             out.append(self.artifact(a))
         return "".join(out)
 
+    def tab_meta(self, tid, lanes):
+        """Status dot class and a finding count for a navigation item."""
+        status = next(
+            (
+                l.get("status", "")
+                for l in self.ctx.get("lanes") or []
+                if l.get("tab") == tid
+            ),
+            None,
+        )
+        dot = (
+            "none"
+            if status is None
+            else "na"
+            if status.startswith("not applicable")
+            else "fail"
+            if status.startswith("failed")
+            else "fb"
+            if "fallback" in status
+            else "ran"
+        )
+        rows = [
+            f
+            for f in self.live
+            if f["severity"] != "Advisory" and set(lanes or []) & set(f["lanes"])
+        ]
+        high = sum(1 for f in rows if f["severity"] == "High")
+        if not lanes:
+            return dot, ""
+        text = f"{len(rows)} open" if rows else "none open"
+        return dot, f'<span class="mi-meta{" hot" if high else ""}">{text}</span>'
+
+    def nav(self, sections):
+        """Top-level items in first-appearance order; a group of two or more is a dropdown."""
+        order, members = [], collections.defaultdict(list)
+        for s in sections:
+            key = s["group"] or f"__{s['id']}"
+            if key not in members:
+                order.append(key)
+            members[key].append(s)
+        out = []
+        for key in order:
+            items = members[key]
+            if len(items) == 1:
+                s = items[0]
+                out.append(
+                    f'<li><button type=button class=navbtn id="tab-{e(s["id"])}" data-panel="{e(s["id"])}">{e(s["label"])}</button></li>'
+                )
+                continue
+            gid = re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
+            entries = []
+            for s in items:
+                dot, meta = self.tab_meta(s["id"], s.get("lanes"))
+                entries.append(
+                    f'<li><button type=button class=menuitem id="tab-{e(s["id"])}" data-panel="{e(s["id"])}">'
+                    f'<span class="mdot {dot}" aria-hidden=true></span><span class=mi-label>{e(s["label"])}</span>{meta}</button></li>'
+                )
+            out.append(
+                f'<li class=grp><button type=button class="navbtn grpbtn" id="grp-{gid}" aria-expanded=false aria-controls="menu-{gid}">'
+                f"{e(key)}<span class=cur></span><i class=chev aria-hidden=true></i></button>"
+                f'<ul class=menu id="menu-{gid}">{"".join(entries)}</ul></li>'
+            )
+        return f"<ul class=navbar>{''.join(out)}</ul>"
+
     def render(self):
-        tabs = [
-            ("overview", "Overview", self.overview()),
-            ("matrix", "Priority Matrix", self.matrix()),
+        ctx_tabs = self.ctx.get("tabs") or []
+        first_group = next((t.get("group") for t in ctx_tabs if t.get("group")), None)
+        sections = [
+            {
+                "id": "overview",
+                "label": "Overview",
+                "group": None,
+                "body": self.overview(),
+            },
+            {
+                "id": "matrix",
+                "label": "Priority Matrix",
+                "group": None,
+                "body": self.matrix(),
+            },
         ]
         if self.ctx.get("tracker"):
-            tabs.append(("issues", "Issues", self.issues_tab()))
+            sections.append(
+                {
+                    "id": "issues",
+                    "label": "Issues",
+                    "group": "Tracking",
+                    "body": self.issues_tab(),
+                }
+            )
         if self.mrs:
-            tabs.append(("mrs", "Merge Requests", self.mrs_tab()))
-        tabs.append(("tools", "Tool Comparison", self.comparison()))
-        first_ev = len(tabs)
-        for t in self.ctx.get("tabs") or []:
-            tabs.append((t["id"], t["label"], self.tool_tab(t)))
-        self.tab_ids = {t[0] for t in tabs}
-        nav = "".join(
-            f'<button type=button role=tab id="tab-{e(tid)}" class="{"ev ev-first" if i == first_ev else "ev" if i > first_ev else ""}" '
-            f'aria-controls="panel-{e(tid)}" aria-selected="{"true" if i == 0 else "false"}" tabindex="{0 if i == 0 else -1}">{e(label)}</button>'
-            for i, (tid, label, _) in enumerate(tabs)
-        )
+            sections.append(
+                {
+                    "id": "mrs",
+                    "label": "Merge Requests",
+                    "group": "Tracking",
+                    "body": self.mrs_tab(),
+                }
+            )
+        comparison = {
+            "id": "tools",
+            "label": "Tool Comparison",
+            "group": self.ctx.get("comparison_group", first_group),
+            "body": self.comparison(),
+        }
+        placed = False
+        for t in ctx_tabs:
+            if not placed and t.get("group") == comparison["group"]:
+                sections.append(comparison)
+                placed = True
+            sections.append(
+                {
+                    "id": t["id"],
+                    "label": t["label"],
+                    "group": t.get("group"),
+                    "lanes": t.get("lanes"),
+                    "body": self.tool_tab(t),
+                }
+            )
+        if not placed:
+            sections.insert(2, comparison)
+        self.tab_ids = {s["id"] for s in sections}
+        nav = self.nav(sections)
         panels = "".join(
-            f'<section role=tabpanel id="panel-{e(tid)}" aria-labelledby="tab-{e(tid)}" tabindex=0>{body}</section>'
-            for tid, _, body in tabs
+            f'<section class=sect id="panel-{e(s["id"])}" aria-labelledby="tab-{e(s["id"])}" tabindex=-1>{s["body"]}</section>'
+            for s in sections
         )
         title = (
             self.ctx.get("title") or f"{self.ctx.get('repo', 'Repository')} code health"
@@ -897,7 +1001,7 @@ class Report:
             f"<title>{e(title)}</title><style>{CSS}</style></head><body>"
             f"<header class=mast><h1>{e(title)}</h1><span class=ref>{e(self.ctx.get('repo', ''))} at {e(str(self.ctx.get('commit', ''))[:12])}</span>"
             f"<span class=ref>{e(self.ctx.get('generated', ''))}</span></header>"
-            f'<nav class=tabbar><div role=tablist aria-label="Report sections">{nav}</div></nav>'
+            f'<nav class=tabbar aria-label="Report sections">{nav}</nav>'
             f"<main>{panels}</main><script>{JS}</script></body></html>"
         )
 
@@ -911,17 +1015,19 @@ def check(html_text, report):
     class P(HTMLParser):
         def __init__(self):
             super().__init__()
-            self.ids, self.tabs, self.panels, self.ext = [], [], [], []
-            self.open_targets, self.tab_targets = [], []
+            self.ids, self.items, self.panels, self.ext = [], [], [], []
+            self.open_targets, self.tab_targets, self.menus = [], [], []
 
         def handle_starttag(self, tag, attrs):
             a = dict(attrs)
             if "id" in a:
                 self.ids.append(a["id"])
-            if a.get("role") == "tab":
-                self.tabs.append(a)
-            if a.get("role") == "tabpanel":
+            if "data-panel" in a:
+                self.items.append(a)
+            if tag == "section" and "sect" in (a.get("class") or "").split():
                 self.panels.append(a)
+            if "aria-expanded" in a:
+                self.menus.append(a)
             if tag in ("script", "link", "img", "iframe", "source") and (
                 a.get("src") or (tag == "link" and a.get("href"))
             ):
@@ -938,10 +1044,18 @@ def check(html_text, report):
     dup = [k for k, v in collections.Counter(p.ids).items() if v > 1]
     if dup:
         problems.append(f"duplicate ids: {dup[:10]}")
-    for t in p.tabs:
-        pan = [x for x in p.panels if x.get("id") == t.get("aria-controls")]
-        if len(pan) != 1 or pan[0].get("aria-labelledby") != t.get("id"):
-            problems.append(f"tab not paired with its panel: {t.get('id')}")
+    item_panels = [f"panel-{i['data-panel']}" for i in p.items]
+    panel_ids = [x.get("id") for x in p.panels]
+    for i in p.items:
+        pan = [x for x in p.panels if x.get("id") == f"panel-{i['data-panel']}"]
+        if len(pan) != 1 or pan[0].get("aria-labelledby") != i.get("id"):
+            problems.append(f"navigation item not paired with its panel: {i.get('id')}")
+    orphans = sorted(set(panel_ids) - set(item_panels))
+    if orphans:
+        problems.append(f"panels with no navigation item: {orphans}")
+    for m in p.menus:
+        if m.get("aria-controls") not in ids:
+            problems.append(f"menu button controls a missing menu: {m.get('id')}")
     if p.ext:
         problems.append(f"external resources: {p.ext}")
     bad = sorted({x for x in p.open_targets if x not in ids})
@@ -1017,20 +1131,36 @@ p{max-width:75ch}
 .mast h1{font-size:1.05rem;margin:0;font-weight:650}
 .mast .ref{font:12.5px var(--mono);color:var(--soft)}
 .tabbar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bench) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
-[role=tablist]{position:relative;max-width:1240px;margin:0 auto;padding:0 12px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin}
-[role=tab]{font:inherit;font-size:14px;white-space:nowrap;background:none;border:0;border-bottom:2px solid transparent;padding:12px 10px 10px;color:var(--soft);cursor:pointer}
-[role=tab]:hover{color:var(--ink)}
-[role=tab][aria-selected=true]{color:var(--ink);border-color:var(--stain);font-weight:600}
-.js [role=tab][aria-selected=true]{border-bottom-color:transparent}
-[role=tab].ev{font-size:13px}
-[role=tab].ev-first{margin-left:14px;position:relative}
-[role=tab].ev-first::before{content:"";position:absolute;left:-8px;top:12px;bottom:12px;border-left:1px solid var(--rule)}
-.ink{position:absolute;bottom:0;left:0;width:0;height:2px;background:var(--stain);border-radius:2px;pointer-events:none}
+.navbar{list-style:none;position:relative;max-width:1240px;margin:0 auto;padding:0 12px;display:flex;flex-wrap:wrap;gap:2px}
+.navbar>li{position:relative}
+.navbtn{font:inherit;font-size:14px;white-space:nowrap;background:none;border:0;border-bottom:2px solid transparent;padding:12px 10px 10px;color:var(--soft);cursor:pointer;display:flex;align-items:center;gap:6px}
+.navbtn:hover{color:var(--ink)}
+.navbtn[aria-current=page],.grp.active>.grpbtn{color:var(--ink);font-weight:600;border-bottom-color:var(--stain)}
+.js .navbtn[aria-current=page],.js .grp.active>.grpbtn{border-bottom-color:transparent}
+.cur{font-weight:550;color:var(--stain)}.cur:empty{display:none}
+.cur::before{content:"/";margin-right:6px;color:var(--rule);font-weight:400}
+.chev{display:inline-block;width:6px;height:6px;margin-left:2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.grpbtn[aria-expanded=true] .chev{transform:translateY(1px) rotate(-135deg)}
+.grpbtn[aria-expanded=true]{color:var(--ink)}
+.menu{list-style:none;margin:0;padding:6px;position:absolute;top:calc(100% + 6px);left:0;min-width:250px;background:var(--sheet);border:1px solid var(--rule);border-radius:12px;box-shadow:0 18px 40px -18px rgba(0,0,0,.4);z-index:10;transform-origin:top left}
+.js .grp:not(.open)>.menu{display:none}
+html:not(.js) .menu{position:static;box-shadow:none;border:0;min-width:0;padding:0 0 8px}
+.menuitem{all:unset;box-sizing:border-box;display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--ink)}
+.menuitem:hover,.menuitem:focus-visible{background:var(--well)}
+.menuitem:focus-visible{outline:2px solid var(--stain);outline-offset:-2px}
+.menuitem[aria-current=page]{background:var(--stain-wash);font-weight:600}
+.mdot{width:8px;height:8px;border-radius:50%;background:var(--stain)}
+.mdot.fb{background:var(--med)}.mdot.fail{background:var(--high)}.mdot.none{background:var(--rule)}
+.mdot.na{background:transparent;border:1px solid var(--adv);box-sizing:border-box}
+.mi-meta{font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.mi-meta.hot{color:var(--high);font-weight:600}
+.navbar>li.ink{position:absolute;bottom:0;left:0;width:0;height:2px;background:var(--stain);border-radius:2px;pointer-events:none;list-style:none}
+html:not(.js) .ink{display:none}
 main{max-width:1240px;margin:0 auto;padding:24px 20px 80px}
-.js [role=tabpanel][hidden]{display:none}
-[role=tabpanel]{outline:none}
-section[role=tabpanel]+section[role=tabpanel]{margin-top:48px}
-.js section[role=tabpanel]+section[role=tabpanel]{margin-top:0}
+.js section.sect[hidden]{display:none}
+section.sect{outline:none}
+section.sect+section.sect{margin-top:48px}
+.js section.sect+section.sect{margin-top:0}
 
 .verdict{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:end;margin-bottom:22px}
 .verdict h2{font-size:clamp(1.45rem,2.6vw,2.05rem);line-height:1.2;font-weight:680;letter-spacing:-.02em;max-width:24ch}
@@ -1220,18 +1350,21 @@ ul.plain{padding-left:1.1rem}ul.plain li{margin:.3rem 0;max-width:90ch}
   .search{max-width:none;min-width:0;flex:1 1 100%;order:3}
   .shown{margin-left:0}
   .filters{top:44px}
+  .navbar{padding:0 8px}
+  .navbar>li.grp{position:static}
+  .menu{left:8px;right:8px;min-width:0}
 }
-@media print{.tabbar,.filters{display:none}.js [role=tabpanel][hidden]{display:block}}
+@media print{.tabbar,.filters{display:none}.js section.sect[hidden]{display:block}}
 
 /* Every transition and animation lives in this block, so readers who ask for reduced motion get none. */
 @media (prefers-reduced-motion:no-preference){
   html{scroll-behavior:smooth}
-  .count,.nodebtn,.knot,.d,.nname,.frow>details>summary,.lanebtn,.seg button,button.stat,.lanes button,[role=tab],
+  .count,.nodebtn,.knot,.d,.nname,.frow>details>summary,.lanebtn,.seg button,button.stat,.lanes button,.navbtn,.menuitem,
   details.lane>summary,.chip,.linkbtn,.relf button,td.tool button,.search,.stat{
     transition:background-color .2s var(--ease-out),color .2s var(--ease-out),border-color .2s var(--ease-out),
       box-shadow .3s var(--ease-out),transform .3s var(--ease-out),opacity .3s var(--ease-out)}
   .frow{transition:box-shadow .9s var(--ease-out),border-color .2s var(--ease-out)}
-  .frow>details>summary::after,details.lane>summary::before,details.raw>summary::before{transition:transform .28s var(--ease-out)}
+  .frow>details>summary::after,details.lane>summary::before,details.raw>summary::before,.chev{transition:transform .28s var(--ease-out)}
   .pipeline::after{transition:width .5s var(--ease-out),height .5s var(--ease-out),opacity .3s var(--ease-out)}
   .ink{transition:left .34s var(--ease-out),width .34s var(--ease-out)}
   .search:focus{box-shadow:0 0 0 3px var(--stain-wash)}
@@ -1254,25 +1387,53 @@ const H0=location.hash.slice(1);
 const RM=matchMedia('(prefers-reduced-motion: reduce)');
 const motion=()=>!RM.matches;
 const EASE='cubic-bezier(.22,1,.36,1)';
-const tabs=[...document.querySelectorAll('[role=tab]')];
-const tablist=document.querySelector('[role=tablist]');
-const ink=document.createElement('span');ink.className='ink';ink.setAttribute('aria-hidden','true');tablist.appendChild(ink);
-const moveInk=t=>{ink.style.left=t.offsetLeft+'px';ink.style.width=t.offsetWidth+'px'};
-let ready=false;
-function sel(t,focus,keep){
+const navbar=document.querySelector('.navbar');
+const items=[...document.querySelectorAll('[data-panel]')];
+const groups=[...document.querySelectorAll('.grp')];
+const tops=[...document.querySelectorAll('.navbar>li>.navbtn')];
+const ink=document.createElement('li');ink.className='ink';ink.setAttribute('aria-hidden','true');navbar.appendChild(ink);
+const topOf=id=>{const b=document.getElementById('tab-'+id);const g=b&&b.closest('.grp');return g?g.querySelector('.grpbtn'):b};
+const moveInk=t=>{if(!t)return;const r=t.getBoundingClientRect(),n=navbar.getBoundingClientRect();ink.style.left=(r.left-n.left)+'px';ink.style.top=(r.bottom-n.top-2)+'px';ink.style.bottom='auto';ink.style.width=r.width+'px'};
+let ready=false,current=null;
+function closeMenus(except){groups.forEach(g=>{if(g!==except&&g.classList.contains('open')){g.classList.remove('open');g.querySelector('.grpbtn').setAttribute('aria-expanded','false')}})}
+function openMenu(g,focus){
+  closeMenus(g);g.classList.add('open');g.querySelector('.grpbtn').setAttribute('aria-expanded','true');
+  const m=g.querySelector('.menu');
+  if(motion())m.animate([{opacity:0,transform:'translateY(-6px) scale(.98)'},{opacity:1,transform:'none'}],{duration:180,easing:EASE});
+  const its=[...m.querySelectorAll('.menuitem')];
+  if(focus==='first')(its.find(i=>i.getAttribute('aria-current')==='page')||its[0]).focus();
+  if(focus==='last')its[its.length-1].focus();
+}
+function sel(id,focus,keep){
+  const btn=document.getElementById('tab-'+id);if(!btn||!btn.dataset.panel)return;
   let shown=null;
-  tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;const p=document.getElementById(x.getAttribute('aria-controls'));if(on&&p.hidden)shown=p;p.hidden=!on});
-  if(focus)t.focus({preventScroll:true});
-  try{history.replaceState(null,'','#'+t.id)}catch(e){}
+  items.forEach(b=>{const on=b===btn;on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');const p=document.getElementById('panel-'+b.dataset.panel);if(on&&p.hidden)shown=p;p.hidden=!on});
+  groups.forEach(g=>{const act=g.contains(btn);g.classList.toggle('active',act);g.querySelector('.cur').textContent=act?btn.querySelector('.mi-label').textContent:''});
+  closeMenus();current=id;
+  if(focus)topOf(id).focus({preventScroll:true});
+  try{history.replaceState(null,'','#tab-'+id)}catch(e){}
   if(!keep)window.scrollTo({top:0,behavior:'instant'});
   if(shown&&ready&&motion())shown.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:300,easing:EASE});
-  const r=t.getBoundingClientRect(),lr=tablist.getBoundingClientRect();
-  if(r.left<lr.left||r.right>lr.right)tablist.scrollTo({left:t.offsetLeft-24,behavior:motion()?'smooth':'auto'});
-  moveInk(t);
+  requestAnimationFrame(()=>moveInk(topOf(id)));
 }
-tabs.forEach((t,i)=>{t.addEventListener('click',()=>sel(t));t.addEventListener('keydown',ev=>{let j=null;if(ev.key==='ArrowRight')j=(i+1)%tabs.length;else if(ev.key==='ArrowLeft')j=(i-1+tabs.length)%tabs.length;else if(ev.key==='Home')j=0;else if(ev.key==='End')j=tabs.length-1;if(j!==null){ev.preventDefault();sel(tabs[j],true)}})});
-sel(tabs.find(t=>t.id===H0)||tabs[0]);
-addEventListener('resize',()=>moveInk(tabs.find(t=>t.getAttribute('aria-selected')==='true')));
+items.forEach(b=>b.addEventListener('click',()=>sel(b.dataset.panel)));
+groups.forEach(g=>{
+  const gb=g.querySelector('.grpbtn');
+  gb.addEventListener('click',()=>g.classList.contains('open')?closeMenus():openMenu(g,null));
+  gb.addEventListener('keydown',ev=>{if(ev.key==='ArrowDown'){ev.preventDefault();openMenu(g,'first')}else if(ev.key==='ArrowUp'){ev.preventDefault();openMenu(g,'last')}});
+  g.querySelector('.menu').addEventListener('keydown',ev=>{
+    const its=[...g.querySelectorAll('.menuitem')];const i=its.indexOf(document.activeElement);let j=null;
+    if(ev.key==='ArrowDown')j=(i+1)%its.length;else if(ev.key==='ArrowUp')j=(i-1+its.length)%its.length;else if(ev.key==='Home')j=0;else if(ev.key==='End')j=its.length-1;
+    else if(ev.key==='Escape'){ev.preventDefault();closeMenus();gb.focus();return}
+    if(j!==null){ev.preventDefault();its[j].focus()}
+  });
+  g.addEventListener('focusout',ev=>{if(!g.contains(ev.relatedTarget))closeMenus()});
+});
+tops.forEach((t,i)=>t.addEventListener('keydown',ev=>{let j=null;if(ev.key==='ArrowRight')j=(i+1)%tops.length;else if(ev.key==='ArrowLeft')j=(i-1+tops.length)%tops.length;if(j!==null){ev.preventDefault();closeMenus();tops[j].focus()}}));
+document.addEventListener('click',ev=>{if(!ev.target.closest('.grp'))closeMenus()});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeMenus()});
+sel(H0.startsWith('tab-')&&document.getElementById(H0)?H0.slice(4):items[0].dataset.panel);
+addEventListener('resize',()=>moveInk(topOf(current)));
 
 function animDetails(d){
   const s=d.querySelector(':scope > summary');
@@ -1330,7 +1491,7 @@ if(ex){
   document.querySelectorAll('[data-mr-filter]').forEach(b=>b.addEventListener('click',()=>{st.mr=b.dataset.mrFilter;apply(true)}));
   let qt;q.addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>{st.q=q.value.trim().toLowerCase();apply(true)},120)});
   document.getElementById('reset').addEventListener('click',()=>{resetTo({});apply(true)});
-  const go=o=>{resetTo(o);apply(false);sel(document.getElementById('tab-matrix'))};
+  const go=o=>{resetTo(o);apply(false);sel('matrix')};
   document.querySelectorAll('[data-goto-stage]').forEach(b=>b.addEventListener('click',()=>go({stage:b.dataset.gotoStage})));
   document.querySelectorAll('[data-goto-sev]').forEach(b=>b.addEventListener('click',()=>go({sev:[b.dataset.gotoSev]})));
   document.querySelectorAll('[data-goto-untracked]').forEach(b=>b.addEventListener('click',()=>go({tracked:'no'})));
@@ -1339,7 +1500,7 @@ if(ex){
   window.openFinding=id=>{
     const r=document.getElementById(id);if(!r)return;
     if(ex.contains(r)&&r.hidden){resetTo({sev:['High','Medium','Low',r.dataset.sev]});apply(false)}
-    sel(document.getElementById('tab-matrix'),false,true);
+    sel('matrix',false,true);
     r.querySelector('details').open=true;
     requestAnimationFrame(()=>{r.scrollIntoView({block:'start',behavior:ready&&motion()?'smooth':'auto'});r.classList.add('flash');setTimeout(()=>r.classList.remove('flash'),1600)});
     try{history.replaceState(null,'','#'+id)}catch(e){}
@@ -1347,7 +1508,7 @@ if(ex){
 }
 document.addEventListener('click',ev=>{
   const of=ev.target.closest('[data-open-finding]');if(of){ev.preventDefault();window.openFinding&&window.openFinding(of.dataset.openFinding);return}
-  const gt=ev.target.closest('[data-goto-tab]');if(gt){ev.preventDefault();const t=document.getElementById('tab-'+gt.dataset.gotoTab);if(t){const a=gt.dataset.gotoAnchor&&document.getElementById(gt.dataset.gotoAnchor);sel(t,false,!!a);if(a)requestAnimationFrame(()=>a.scrollIntoView({block:'start',behavior:motion()?'smooth':'auto'}))}return}
+  const gt=ev.target.closest('[data-goto-tab]');if(gt){ev.preventDefault();const id=gt.dataset.gotoTab;if(document.getElementById('tab-'+id)){const a=gt.dataset.gotoAnchor&&document.getElementById(gt.dataset.gotoAnchor);sel(id,false,!!a);if(a)requestAnimationFrame(()=>a.scrollIntoView({block:'start',behavior:motion()?'smooth':'auto'}))}return}
   const s=ev.target.closest('summary');
   if(s&&motion()&&!ev.target.closest('a,button')&&s.parentElement.tagName==='DETAILS'){ev.preventDefault();animDetails(s.parentElement)}
 });
