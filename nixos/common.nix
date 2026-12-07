@@ -212,6 +212,7 @@
       ProtectKernelTunables = true;
       ProtectControlGroups = true;
       ProtectKernelLogs = true;
+      RestrictAddressFamilies = "none";
     };
     script = ''
       exec ${config.services.clamav.package}/bin/clamscan ${
