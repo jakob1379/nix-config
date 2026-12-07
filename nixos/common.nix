@@ -213,6 +213,8 @@
       ProtectControlGroups = true;
       ProtectKernelLogs = true;
       RestrictAddressFamilies = "none";
+      SystemCallArchitectures = "native";
+      SystemCallFilter = "~@aio";
     };
     script = ''
       exec ${config.services.clamav.package}/bin/clamscan ${
