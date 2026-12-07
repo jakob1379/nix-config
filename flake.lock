@@ -486,6 +486,23 @@
         "type": "github"
       }
     },
+    "nixpkgs-t3code": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796571407,
+        "narHash": "sha256-kuYXWmE5XHGeDBUalhZ90kyB81xaws0TYsycaVLhKI8=",
+        "owner": "iamanaws",
+        "repo": "nixpkgs",
+        "rev": "42f4ded801ecccc9875e776d4c8acdd92b6b73df",
+        "type": "github"
+      },
+      "original": {
+        "owner": "iamanaws",
+        "repo": "nixpkgs",
+        "rev": "42f4ded801ecccc9875e776d4c8acdd92b6b73df",
+        "type": "github"
+      }
+    },
     "npm-lockfile-fix": {
       "inputs": {
         "nixpkgs": [
@@ -671,6 +688,7 @@
         "nix-index-database": "nix-index-database",
         "nixpkgs": "nixpkgs",
         "nixpkgs-small": "nixpkgs-small",
+        "nixpkgs-t3code": "nixpkgs-t3code",
         "numtide-llm-agents": "numtide-llm-agents",
         "open-code-review-src": "open-code-review-src",
         "ponytail-src": "ponytail-src",
