@@ -1,0 +1,33 @@
+avdtp: treat a rejected Close as closed
+
+A Close reject carries one byte, the error code. BlueZ expected two, failed to
+parse it and dropped the whole A2DP connection. OnePlus Buds Pro 4 often reject
+Close with BAD_ACP_SEID, so a codec switch ended in call quality only.
+
+Read one byte, then close the media channel and continue as if the Close had
+been accepted. Sending an Abort instead does not work: the buds accept it and
+then disconnect the signalling channel too.
+
+diff --git a/profiles/audio/avdtp.c b/profiles/audio/avdtp.c
+index 56d27b9..d5d9fa7 100644
+--- a/profiles/audio/avdtp.c
++++ b/profiles/audio/avdtp.c
+@@ -3168,15 +3168,12 @@ static gboolean avdtp_parse_rej(struct avdtp *session,
+ 						sep->user_data);
+ 		return TRUE;
+ 	case AVDTP_CLOSE:
+-		if (!stream_rej_to_err(buf, size, &err, &acp_seid))
++		if (!seid_rej_to_err(buf, size, &err))
+ 			return FALSE;
+ 		error("CLOSE request rejected: %s (%d)",
+ 				avdtp_strerror(&err), err.err.error_code);
+-		if (sep && sep->cfm && sep->cfm->close) {
+-			sep->cfm->close(session, sep, stream, &err,
+-					sep->user_data);
+-			stream->close_int = FALSE;
+-		}
++		if (stream)
++			return avdtp_close_resp(session, stream, buf, size);
+ 		return TRUE;
+ 	case AVDTP_ABORT:
+ 		if (!stream_rej_to_err(buf, size, &err, &acp_seid))
