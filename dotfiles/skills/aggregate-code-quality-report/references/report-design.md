@@ -48,7 +48,9 @@ The report is read at a glance first and in depth second.
   Reviews or Interface. A tab with no `group` stands alone. Tool Comparison
   opens the category named by `comparison_group` (default: the first group).
   Each menu item shows the tool's run status and how many open findings it
-  reported; the category button shows which tool is open.
+  reported; the category button shows which tool is open. With a mouse or pen a
+  menu opens on hover after a short delay, stays open while the pointer crosses
+  into it, and a click pins it; touch and keyboard open it on press.
 
 Everything a reader can point at leads somewhere: a count or an area filters the
 list; a tracker tile opens its issue group; a lane chip, a tool name, or a

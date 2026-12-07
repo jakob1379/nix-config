@@ -803,6 +803,8 @@ dropdown of its tools. It follows the disclosure-navigation pattern:
 - Left and Right move between top-level items. Down and Up open a menu and move
   through it, Home and End jump to its ends, and Escape closes it and returns
   focus.
+- With a mouse or pen, a category opens on hover after a short delay and closes
+  after the pointer leaves; a click pins it open.
 - Avoid clipped or overlapping text at desktop and mobile widths.
 - Render every panel visible and let JavaScript hide the inactive ones, so all
   content stays readable if JavaScript fails.

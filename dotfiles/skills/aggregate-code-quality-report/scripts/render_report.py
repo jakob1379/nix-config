@@ -1144,6 +1144,7 @@ p{max-width:75ch}
 .grpbtn[aria-expanded=true]{color:var(--ink)}
 .menu{list-style:none;margin:0;padding:6px;position:absolute;top:calc(100% + 6px);left:0;min-width:250px;background:var(--sheet);border:1px solid var(--rule);border-radius:12px;box-shadow:0 18px 40px -18px rgba(0,0,0,.4);z-index:10;transform-origin:top left}
 .js .grp:not(.open)>.menu{display:none}
+.menu::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
 html:not(.js) .menu{position:static;box-shadow:none;border:0;min-width:0;padding:0 0 8px}
 .menuitem{all:unset;box-sizing:border-box;display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--ink)}
 .menuitem:hover,.menuitem:focus-visible{background:var(--well)}
@@ -1395,11 +1396,12 @@ const ink=document.createElement('li');ink.className='ink';ink.setAttribute('ari
 const topOf=id=>{const b=document.getElementById('tab-'+id);const g=b&&b.closest('.grp');return g?g.querySelector('.grpbtn'):b};
 const moveInk=t=>{if(!t)return;const r=t.getBoundingClientRect(),n=navbar.getBoundingClientRect();ink.style.left=(r.left-n.left)+'px';ink.style.top=(r.bottom-n.top-2)+'px';ink.style.bottom='auto';ink.style.width=r.width+'px'};
 let ready=false,current=null;
-function closeMenus(except){groups.forEach(g=>{if(g!==except&&g.classList.contains('open')){g.classList.remove('open');g.querySelector('.grpbtn').setAttribute('aria-expanded','false')}})}
+function closeMenus(except){groups.forEach(g=>{if(g!==except&&g.classList.contains('open')){g.classList.remove('open');g._hover=false;g.querySelector('.grpbtn').setAttribute('aria-expanded','false')}})}
 function openMenu(g,focus){
+  const was=g.classList.contains('open');
   closeMenus(g);g.classList.add('open');g.querySelector('.grpbtn').setAttribute('aria-expanded','true');
   const m=g.querySelector('.menu');
-  if(motion())m.animate([{opacity:0,transform:'translateY(-6px) scale(.98)'},{opacity:1,transform:'none'}],{duration:180,easing:EASE});
+  if(!was&&motion())m.animate([{opacity:0,transform:'translateY(-6px) scale(.98)'},{opacity:1,transform:'none'}],{duration:180,easing:EASE});
   const its=[...m.querySelectorAll('.menuitem')];
   if(focus==='first')(its.find(i=>i.getAttribute('aria-current')==='page')||its[0]).focus();
   if(focus==='last')its[its.length-1].focus();
@@ -1419,7 +1421,14 @@ function sel(id,focus,keep){
 items.forEach(b=>b.addEventListener('click',()=>sel(b.dataset.panel)));
 groups.forEach(g=>{
   const gb=g.querySelector('.grpbtn');
-  gb.addEventListener('click',()=>g.classList.contains('open')?closeMenus():openMenu(g,null));
+  gb.addEventListener('click',()=>{if(g._hover){g._hover=false;return}g.classList.contains('open')?closeMenus():openMenu(g,null)});
+  let tOpen,tClose;
+  const hoverable=ev=>ev.pointerType==='mouse'||ev.pointerType==='pen';
+  g.addEventListener('pointerenter',ev=>{if(!hoverable(ev))return;clearTimeout(tClose);if(g.classList.contains('open'))return;
+    const anyOpen=groups.some(x=>x.classList.contains('open'));
+    tOpen=setTimeout(()=>{openMenu(g,null);g._hover=true},anyOpen?0:90)});
+  g.addEventListener('pointerleave',ev=>{if(!hoverable(ev))return;clearTimeout(tOpen);
+    if(g._hover&&!g.contains(document.activeElement))tClose=setTimeout(()=>{if(g._hover){g._hover=false;g.classList.remove('open');gb.setAttribute('aria-expanded','false')}},220)});
   gb.addEventListener('keydown',ev=>{if(ev.key==='ArrowDown'){ev.preventDefault();openMenu(g,'first')}else if(ev.key==='ArrowUp'){ev.preventDefault();openMenu(g,'last')}});
   g.querySelector('.menu').addEventListener('keydown',ev=>{
     const its=[...g.querySelectorAll('.menuitem')];const i=its.indexOf(document.activeElement);let j=null;
