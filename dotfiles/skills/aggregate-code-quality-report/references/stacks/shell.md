@@ -14,8 +14,8 @@ predicate, excluding vendored paths, and write it to
 `.scanner-report-artifacts/shell-files.txt`. Pass files explicitly; ysap-lint's
 own directory walk does not skip `node_modules/`. Split the list:
 
-- **Bash files**: `.bash`, a bash shebang, or `.sh` without a non-bash shebang.
-  Both tools run on these.
+- **Bash files**: `.bash`, a bash shebang, or `.sh` with no shebang. Both tools
+  run on these.
 - **Other shell files**: every other file on the list, such as one with an `sh`,
   `dash` or `ksh` shebang. Only ShellCheck runs on these; the ysap rules assume
   bash.
