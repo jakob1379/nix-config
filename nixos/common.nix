@@ -200,10 +200,17 @@
   systemd.services.clamscan = {
     description = "Weekly ClamAV scan of /home";
     after = [ "clamav-freshclam.service" ];
+    wants = [ "clamav-freshclam.service" ];
     serviceConfig = {
       Type = "oneshot";
       Nice = 19;
       IOSchedulingClass = "idle";
+      Slice = "system-clamav.slice";
+      PrivateTmp = true;
+      PrivateDevices = true;
+      PrivateNetwork = true;
+      ProtectSystem = "strict";
+      ProtectHome = "read-only";
     };
     script = ''
       exec ${config.services.clamav.package}/bin/clamscan ${
