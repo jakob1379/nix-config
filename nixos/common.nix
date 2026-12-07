@@ -185,10 +185,59 @@
     useNautilus = false;
   };
 
+  # No resident clamd: it pins ~1 GiB of signatures for nothing. The weekly
+  # clamscan below loads them only for the length of the scan.
+  # services.clamav.scanner is not usable here, it runs clamdscan and needs clamd.
   services.clamav = {
-    daemon.enable = true;
-    updater.enable = true;
+    daemon.enable = false;
+    updater = {
+      enable = true;
+      interval = "daily";
+    };
   };
+  systemd.timers.clamav-freshclam.timerConfig.Persistent = true;
+
+  systemd.services.clamscan = {
+    description = "Weekly ClamAV scan of /home";
+    after = [ "clamav-freshclam.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      Nice = 19;
+      IOSchedulingClass = "idle";
+    };
+    script = ''
+      exec ${config.services.clamav.package}/bin/clamscan ${
+        lib.escapeShellArgs (
+          [
+            "--recursive"
+            "--infected"
+            "--no-summary"
+            "--cross-fs=no"
+          ]
+          ++ map (re: "--exclude-dir=${re}") [
+            "^/home/[^/]+/[.](cache|android|docker|pub-cache|dspy_cache|texlive[^/]*)$"
+            "^/home/[^/]+/[.]local/share/(Trash|Steam)$"
+            "^/home/[^/]+/[.]var/app/[^/]+/cache$"
+            "^/home/[^/]+/[.]gradle/caches$"
+            "^/home/[^/]+/[.]npm/_cacache$"
+            "^/home/[^/]+/[.]cargo/registry$"
+            "^/home/[^/]+/[.]rustup/toolchains$"
+            "^/home/[^/]+/go/pkg$"
+            "/(node_modules|[.]direnv|[.]venv|__pycache__|[.]mypy_cache|[.]pytest_cache|[.]ruff_cache)$"
+          ]
+          ++ [ "/home" ]
+        )
+      }
+    '';
+  };
+  systemd.timers.clamscan = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "weekly";
+      Persistent = true;
+    };
+  };
+
   # Boot & kernel defaults (shared)
   boot = {
     extraModulePackages = [ config.boot.kernelPackages.evdi ];
