@@ -21,5 +21,7 @@ jobs:
       - uses: cachix/cachix-action@v14
         with:
           name: jakob1379
+      - name: Check flake graph is current
+        run: nix build -L .#checks.x86_64-linux.flake-graph
       - name: Run VM install test
         run: nix build -L .#checks.x86_64-linux.vm-install
