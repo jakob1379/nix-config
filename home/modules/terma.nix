@@ -8,9 +8,6 @@
 let
   cfg = config.programs.terma;
   relayToken = "${config.xdg.stateHome}/terma/relay/token";
-  otelHeadersHelper = pkgs.writeShellScript "terma-otel-headers" ''
-    printf '{"Authorization": "Bearer %s"}' "$(< ${lib.escapeShellArg relayToken})"
-  '';
 in
 {
   options.programs.terma = {
@@ -34,7 +31,7 @@ in
     programs.claude-code = lib.mkIf cfg.enableClaudeCodeIntegration {
       plugins.terma = "${cfg.package}/share/claude-code/plugins/terma";
       settings = {
-        otelHeadersHelper = "${otelHeadersHelper}";
+        otelHeadersHelper = "${lib.getExe' cfg.package "terma"} relay auth-header --json || echo '{}'";
         statusLine.command = lib.mkForce "command -v terma >/dev/null 2>&1 && exec terma hook statusline || exec /bin/sh -c ${lib.escapeShellArg cfg.statusLineRenderer}";
         env = {
           CLAUDE_CODE_ENABLE_TELEMETRY = "1";
