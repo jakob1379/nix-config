@@ -1,7 +1,6 @@
 {
   config,
   pkgs,
-  lib,
   ...
 }:
 {
@@ -145,8 +144,14 @@
 
   security.sudo.package = pkgs.sudo.override { withInsults = true; };
 
-  # No swap by default
-  swapDevices = lib.mkForce [ ];
+  zramSwap = {
+    enable = true;
+    memoryPercent = 50;
+  };
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
+  };
 
   # Some environment vars
   environment.variables.KWIN_DRM_PREFER_COLOR_DEPTH = "24";
