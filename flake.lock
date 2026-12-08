@@ -820,11 +820,11 @@
     "terma-tap-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796303469,
-        "narHash": "sha256-2hYlUAeTsIYbR3OFzKra9uh6SnqBcno2ScHqN7Xchq4=",
+        "lastModified": 1796653089,
+        "narHash": "sha256-u9DtzCde6NG52C5l9e3Ir2gvtyW+DI4CivTcVyjcK3Y=",
         "owner": "miradorlabs",
         "repo": "homebrew-tap",
-        "rev": "94a0671d73009c06e4d9b797871adcecbb3848f9",
+        "rev": "c6f0ee484dfeda94f912a218044147156c8bf8ee",
         "type": "github"
       },
       "original": {
