@@ -9,7 +9,7 @@ let
   cfg = config.programs.terma;
   relayToken = "${config.xdg.stateHome}/terma/relay/token";
   mcpHeadersHelper = pkgs.writeShellScript "terma-mcp-headers" ''
-    ${lib.getExe' cfg.package "terma"} auth token --json \
+    env -u TERMA_PROFILE ${lib.getExe' cfg.package "terma"} auth token --json \
       | ${lib.getExe pkgs.jq} -ce --arg team ${lib.escapeShellArg (toString cfg.mcpTeam)} \
         '{Authorization: ("Bearer " + (.access_token // error("terma: not signed in as a user"))), "X-Terma-Team": (if $team == "" then .project_id else $team end)}'
   '';
@@ -23,6 +23,11 @@ in
     };
     enableClaudeCodeIntegration = lib.mkEnableOption "terma hooks in Claude Code" // {
       default = config.programs.claude-code.enable;
+    };
+    profile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "terma profile that records sessions; null uses the active one. The MCP always reads as the active profile's user sign-in.";
     };
     mcpTeam = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -49,6 +54,7 @@ in
         otelHeadersHelper = "${lib.getExe' cfg.package "terma"} relay auth-header --json || echo '{}'";
         statusLine.command = lib.mkForce "command -v terma >/dev/null 2>&1 && exec terma hook statusline || exec /bin/sh -c ${lib.escapeShellArg cfg.statusLineRenderer}";
         env = {
+          TERMA_PROFILE = lib.mkIf (cfg.profile != null) cfg.profile;
           CLAUDE_CODE_ENABLE_TELEMETRY = "1";
           CLAUDE_CODE_ENHANCED_TELEMETRY_BETA = "1";
           OTEL_TRACES_EXPORTER = "otlp";
@@ -77,6 +83,7 @@ in
         ExecStart = "${lib.getExe' cfg.package "terma"} relay run --service --idle 0 --quiet";
         Restart = "on-failure";
         RestartSec = 5;
+        Environment = lib.optional (cfg.profile != null) "TERMA_PROFILE=${cfg.profile}";
         TimeoutStopSec = 180;
       };
       Install.WantedBy = [ "default.target" ];

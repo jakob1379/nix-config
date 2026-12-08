@@ -772,6 +772,7 @@ in
 
         terma = {
           enable = true;
+          profile = "jgalabs";
           mcpTeam = "384f36a1-54a8-4ad7-93f7-7bc7a5e30510";
         };
 
