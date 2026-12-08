@@ -8,6 +8,10 @@
 let
   cfg = config.programs.terma;
   relayToken = "${config.xdg.stateHome}/terma/relay/token";
+  mcpHeadersHelper = pkgs.writeShellScript "terma-mcp-headers" ''
+    ${lib.getExe' cfg.package "terma"} auth token --json \
+      | ${lib.getExe pkgs.jq} -ce '{Authorization: ("Bearer " + (.access_token // error("terma: not signed in as a user")))}'
+  '';
 in
 {
   options.programs.terma = {
@@ -30,6 +34,11 @@ in
     home.packages = [ cfg.package ];
     programs.claude-code = lib.mkIf cfg.enableClaudeCodeIntegration {
       plugins.terma = "${cfg.package}/share/claude-code/plugins/terma";
+      mcpServers.terma = {
+        type = "http";
+        url = "https://mcp.terma.ai/mcp";
+        headersHelper = "${mcpHeadersHelper}";
+      };
       settings = {
         otelHeadersHelper = "${lib.getExe' cfg.package "terma"} relay auth-header --json || echo '{}'";
         statusLine.command = lib.mkForce "command -v terma >/dev/null 2>&1 && exec terma hook statusline || exec /bin/sh -c ${lib.escapeShellArg cfg.statusLineRenderer}";
