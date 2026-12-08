@@ -10,7 +10,8 @@ let
   relayToken = "${config.xdg.stateHome}/terma/relay/token";
   mcpHeadersHelper = pkgs.writeShellScript "terma-mcp-headers" ''
     ${lib.getExe' cfg.package "terma"} auth token --json \
-      | ${lib.getExe pkgs.jq} -ce '{Authorization: ("Bearer " + (.access_token // error("terma: not signed in as a user")))}'
+      | ${lib.getExe pkgs.jq} -ce --arg team ${lib.escapeShellArg (toString cfg.mcpTeam)} \
+        '{Authorization: ("Bearer " + (.access_token // error("terma: not signed in as a user"))), "X-Terma-Team": (if $team == "" then .project_id else $team end)}'
   '';
 in
 {
@@ -22,6 +23,11 @@ in
     };
     enableClaudeCodeIntegration = lib.mkEnableOption "terma hooks in Claude Code" // {
       default = config.programs.claude-code.enable;
+    };
+    mcpTeam = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Terma project id the MCP reads; null uses the project chosen at sign-in.";
     };
     statusLineRenderer = lib.mkOption {
       type = lib.types.str;
