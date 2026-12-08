@@ -188,9 +188,77 @@
   };
 
   services.clamav = {
-    daemon.enable = true;
-    updater.enable = true;
+    daemon.enable = false;
+    updater = {
+      enable = true;
+      interval = "daily";
+    };
   };
+
+  systemd.services.clamscan = {
+    description = "Weekly ClamAV scan of /home";
+    after = [ "clamav-freshclam.service" ];
+    wants = [ "clamav-freshclam.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      Nice = 19;
+      IOSchedulingClass = "idle";
+      Slice = "system-clamav.slice";
+      PrivateTmp = true;
+      PrivateDevices = true;
+      PrivateNetwork = true;
+      ProtectSystem = "strict";
+      ProtectHome = "read-only";
+      CapabilityBoundingSet = "CAP_DAC_READ_SEARCH";
+      NoNewPrivileges = true;
+      ProtectKernelTunables = true;
+      ProtectControlGroups = true;
+      ProtectKernelLogs = true;
+      RestrictAddressFamilies = "none";
+      SystemCallArchitectures = "native";
+      SystemCallFilter = "~@aio";
+      PrivateIPC = true;
+      PrivatePIDs = true;
+      KillSignal = "SIGKILL";
+      InaccessiblePaths = [
+        "/dev/shm"
+        "/dev/mqueue"
+      ];
+    };
+    script = ''
+      exec ${config.services.clamav.package}/bin/clamscan ${
+        lib.escapeShellArgs (
+          [
+            "--recursive"
+            "--infected"
+            "--no-summary"
+            "--cross-fs=no"
+          ]
+          ++ map (re: "--exclude-dir=${re}") [
+            "^/home/[^/]+/((dropbox|gdrive|gphotos|mega)-private|onedrive-[^/]*)$"
+            "^/home/[^/]+/[.](cache|android|docker|pub-cache|dspy_cache|texlive[^/]*)$"
+            "^/home/[^/]+/[.]local/share/(Trash|Steam)$"
+            "^/home/[^/]+/[.]var/app/[^/]+/cache$"
+            "^/home/[^/]+/[.]gradle/caches$"
+            "^/home/[^/]+/[.]npm/_cacache$"
+            "^/home/[^/]+/[.]cargo/registry$"
+            "^/home/[^/]+/[.]rustup/toolchains$"
+            "^/home/[^/]+/go/pkg$"
+            "/(node_modules|[.]direnv|[.]venv|__pycache__|[.]mypy_cache|[.]pytest_cache|[.]ruff_cache)$"
+          ]
+          ++ [ "/home" ]
+        )
+      }
+    '';
+  };
+  systemd.timers.clamscan = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "weekly";
+      Persistent = true;
+    };
+  };
+
   # Boot & kernel defaults (shared)
   boot = {
     extraModulePackages = [ config.boot.kernelPackages.evdi ];
