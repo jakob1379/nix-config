@@ -257,11 +257,17 @@ in
             includeCoAuthoredBy = false;
             attribution.sessionUrl = false;
             permissions.defaultMode = "auto";
-            enabledPlugins = {
-              "design@knowledge-work-plugins" = false;
-              "product-management@knowledge-work-plugins" = false;
-              "productivity@knowledge-work-plugins" = false;
-            };
+            deniedMcpServers = map (serverUrl: { inherit serverUrl; }) [
+              "https://mcp.atlassian.com/*"
+              "https://mcp.intercom.com/*"
+              "https://mcp.monday.com/*"
+              "https://mcp.clickup.com/*"
+              "https://mcp.amplitude.com/*"
+              "https://mcp.eu.amplitude.com/*"
+              "https://app.pendo.io/mcp/*"
+              "https://api.fireflies.ai/mcp"
+              "https://mcp.similarweb.com/*"
+            ];
             statusLine = {
               type = "command";
               command = config.programs.terma.statusLineRenderer;
