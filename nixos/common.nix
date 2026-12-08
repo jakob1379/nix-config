@@ -1,7 +1,6 @@
 {
   config,
   pkgs,
-  lib,
   ...
 }:
 {
@@ -144,9 +143,6 @@
   '';
 
   security.sudo.package = pkgs.sudo.override { withInsults = true; };
-
-  # No declared swap devices
-  swapDevices = lib.mkForce [ ];
 
   zramSwap = {
     enable = true;
