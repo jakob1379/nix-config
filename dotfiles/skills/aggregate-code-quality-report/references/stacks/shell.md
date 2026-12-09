@@ -87,8 +87,10 @@ Exit status: 0 means clean; 1 means issues were found and is not a failure; 2
 means at least one file could not be read, so the result is partial. List the
 unreadable files from stderr in the limitations.
 
-Success check: the output is empty, or ends in `Found N issues.` where N is the
-number of issue lines.
+Success check: exit 0 or 1, and the output is empty or ends in `Found 1 issue.`
+or `Found N issues.`, where N is the number of issue lines. Exit 2 with such
+output is a partial run: report it with its unreadable files, never as a
+complete scan.
 
 Extract: counts by code and the files with the most issues.
 
