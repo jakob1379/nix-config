@@ -16,8 +16,13 @@ count from `git ls-files '*.rs'`.
 
 Version rule: the `channel` in the repository's `rust-toolchain.toml` or
 `rust-toolchain` (TOML or plain text) when it names a version of 1.74 or newer,
-or a dated nightly; otherwise the newest stable release, from
-`curl -fsS https://static.rust-lang.org/dist/channel-rust-stable.toml | sed -n '/^\[pkg.rust\]/{n;s/^version = "\([^ ]*\).*/\1/p}'`.
+or a dated nightly; otherwise the newest stable release, from:
+
+```bash
+curl -fsS https://static.rust-lang.org/dist/channel-rust-stable.toml \
+    | sed -n '/^\[pkg.rust\]/{n;s/^version = "\([^ ]*\).*/\1/p}'
+```
+
 Stop if that prints nothing. `--keep-going` needs Cargo 1.74; for an older pin,
 use the newest stable and record the mismatch. Pin it as `<version>` in the
 commands. Record `clippy-version.txt`.
@@ -27,35 +32,41 @@ Run:
 ```bash
 : "${T:?}"
 A=$PWD/.scanner-report-artifacts
-export PATH=$(nix build --no-link --print-out-paths nixpkgs#rustup)/bin:$(nix build --no-link --print-out-paths 'nixpkgs#gcc^out')/bin:$PATH
+rustup=$(nix build --no-link --print-out-paths nixpkgs#rustup) || exit 1
+gcc=$(nix build --no-link --print-out-paths 'nixpkgs#gcc^out') || exit 1
+export PATH=$rustup/bin:$gcc/bin:$PATH
 export RUSTUP_HOME=$T/rustup CARGO_HOME=$T/cargo CARGO_TARGET_DIR=$T/target \
-  HOME=$T/home RUSTUP_TOOLCHAIN=<version>
+	HOME=$T/home RUSTUP_TOOLCHAIN=<version>
 rustup toolchain install <version> --profile minimal --component clippy \
-  > "$A/rustup-install.txt" 2>&1
+	> "$A/rustup-install.txt" 2>&1
 git ls-files -z -- ':(glob)**/Cargo.toml' \
-  ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/vendor/**' \
-  ':(exclude,glob)**/third_party/**' ':(exclude,glob)**/dist/**' \
-  ':(exclude,glob)**/build/**' \
-  > "$T/manifests"
+	':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/vendor/**' \
+	':(exclude,glob)**/third_party/**' ':(exclude,glob)**/dist/**' \
+	':(exclude,glob)**/build/**' \
+	> "$T/manifests"
 mkdir "$T/src" && git archive HEAD | tar -x -C "$T/src"
 cd "$T/src" || exit 1
 cargo-clippy clippy --version > "$A/clippy-version.txt"
 clippy-driver -W help > "$A/clippy-lints.txt"
+src=$(pwd -P)
 while IFS= read -r -d '' m; do
-  cargo metadata --no-deps --format-version 1 --manifest-path "$m" |
-    jq -r --arg p "$(pwd -P)" '"." + (.workspace_root | ltrimstr($p))'
-done < "$T/manifests" 2> "$A/cargo-metadata-stderr.txt" |
-  sort -u > "$A/rust-workspaces.txt"
+	cargo metadata --no-deps --format-version 1 --manifest-path "$m" \
+	    | jq -r --arg p "$src" '"." + (.workspace_root | ltrimstr($p))'
+done < "$T/manifests" 2> "$A/cargo-metadata-stderr.txt" \
+    | sort -u > "$A/rust-workspaces.txt"
 while IFS= read -r w; do
-  if [ -f "$w/Cargo.lock" ]; then lock=--locked; else lock=; fi
-  echo "== $w $lock" >&2
-  (cd "$w" && cargo-clippy clippy $lock --keep-going --workspace \
-    --all-targets --all-features --message-format=json \
-    -- -W clippy::pedantic < /dev/null) |
-    jq -cR --arg w "$w" 'fromjson? | . + {workspace: $w}'
-  echo "== exit ${PIPESTATUS[0]}" >&2
+	lock=()
+	if [[ -f $w/Cargo.lock ]]; then
+		lock=(--locked)
+	fi
+	echo "== $w ${lock[*]}" >&2
+	(cd "$w" && cargo-clippy clippy "${lock[@]}" --keep-going --workspace \
+		--all-targets --all-features --message-format=json \
+		-- -W clippy::pedantic < /dev/null) \
+	    | jq -cR --arg w "$w" 'fromjson? | . + {workspace: $w}'
+	echo "== exit ${PIPESTATUS[0]}" >&2
 done < "$A/rust-workspaces.txt" \
-  > "$A/clippy.jsonl" 2> "$A/clippy-stderr.txt"
+	> "$A/clippy.jsonl" 2> "$A/clippy-stderr.txt"
 ```
 
 `T` is an absolute, empty directory outside the repository, and the block starts
@@ -106,8 +117,17 @@ Cargo stopped before the build, for example on a stale `Cargo.lock`; the reason
 is in `clippy-stderr.txt`.
 
 Extract:
-`jq -s '[.[] | select(.reason == "compiler-message" and .message.code != null) | .workspace as $w | .message | (.spans[] | select(.is_primary)) as $s | {code: .code.code, level, message, file: ($w + "/" + $s.file_name | ltrimstr("./")), line: $s.line_start, column: $s.column_start}] | unique'`,
-then counts by `code` and the files with the most results. Keep the `unique`: a
+
+```bash
+jq -s '[.[]
+	| select(.reason == "compiler-message" and .message.code != null)
+	| .workspace as $w | .message | (.spans[] | select(.is_primary)) as $s
+	| {code: .code.code, level, message, line: $s.line_start,
+		file: ($w + "/" + $s.file_name | ltrimstr("./")),
+		column: $s.column_start}] | unique' .scanner-report-artifacts/clippy.jsonl
+```
+
+Then counts by `code` and the files with the most results. Keep the `unique`: a
 file compiled for the library and for its tests reports each result twice.
 Triage uses each code's default level, not the reported `level`, which
 `#![deny(warnings)]` or `-D warnings` raises: it is the second column of the
