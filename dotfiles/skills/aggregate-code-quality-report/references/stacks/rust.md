@@ -159,8 +159,9 @@ Version rule, the toolchain-file override, a symlinked `T`, a clean repository
 afterwards, the exit codes and `build-finished` results for warnings, a deny
 lint, `E0308`, a missing `cc` and a stale lock, `--keep-going` past `E0308`,
 `-W clippy::pedantic` overriding `[lints.clippy]`, `#![deny(warnings)]` raising
-levels, and `cargo-clippy clippy` skipping a `clippy` alias. Unverified: a
-repository whose CI does not run Clippy, a dated nightly, a pin older than 1.74,
-extra `--target`s, a non-NixOS host, submodules, a missing system library,
-`--all-features` and bench conflicts, non-JSON lines on Cargo's stdout, and a
-large repository.
+levels, and `cargo-clippy clippy` skipping a `clippy` alias. The bash blocks
+pass ShellCheck 0.11.0 and ysap-lint `c112a1d`, the shell profile's tools.
+Unverified: a repository whose CI does not run Clippy, a dated nightly, a pin
+older than 1.74, extra `--target`s, a non-NixOS host, submodules, a missing
+system library, `--all-features` and bench conflicts, non-JSON lines on Cargo's
+stdout, and a large repository.
