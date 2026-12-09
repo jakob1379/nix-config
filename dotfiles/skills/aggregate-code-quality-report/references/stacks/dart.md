@@ -1,7 +1,6 @@
 # Stack profile: Dart / Flutter
 
-Detect: a tracked `pubspec.yaml` outside vendored paths, or 10 or more tracked
-`.dart` files.
+Detect: a tracked `pubspec.yaml` outside vendored paths.
 
 Tools, in tab order:
 
@@ -16,12 +15,11 @@ from `git ls-files '*.dart'`.
 ## Dart analyzer
 
 Version rule: use the Flutter version that the repository's CI pins
-(`flutter-version:` in a workflow). A package without a Flutter dependency needs
-only the Dart SDK. Record `dart --version`.
+(`flutter-version:` in a workflow); otherwise the newest stable release in
+`releases_linux.json`. Pin it as `<version>` in the archive URL. A package
+without a Flutter dependency needs only the Dart SDK. Record `dart --version`.
 
-Run. The SDK archive is about 1.5 GB and its extracted part about 1.1 GB. Check
-the archive against the `sha256` in `releases_linux.json` before extracting it.
-Use an empty directory `T` outside the repository:
+Run:
 
 ```bash
 R=https://storage.googleapis.com/flutter_infra_release/releases
@@ -37,11 +35,13 @@ cd "$T/src" && dart --disable-analytics && dart pub get --enforce-lockfile
 dart analyze --format=json > dart-analyze.json 2> dart-analyze-stderr.txt
 ```
 
-Copy both files to `.scanner-report-artifacts/`. The hosts are
-`storage.googleapis.com` and `pub.dev`.
+`T` is an empty directory outside the repository. The SDK archive is about 1.5
+GB and its extracted part about 1.1 GB. Check the archive against the `sha256`
+in `releases_linux.json` before extracting it. Copy both output files to
+`.scanner-report-artifacts/`. The hosts are `storage.googleapis.com` and
+`pub.dev`.
 
-Never pass `--apply` to `dart fix`, and never run `dart format` without
-`--output=none`.
+Never: `dart fix --apply`, or `dart format` without `--output=none`.
 
 Exit status: 0 means no errors and no warnings, infos may be present; 2 means
 warnings were found; 3 means errors were found. 2 and 3 are findings, not
@@ -60,8 +60,8 @@ Triage:
 - `INFO`: Low unless corroborated. Most are lints.
 - A clean result says nothing about logic. Read the code for that.
 
-Known noise: none seen. The trial repository gave 0 diagnostics, and its CI runs
-the same analyzer.
+Known noise: none recorded; the trial repository gave 0 diagnostics, and its CI
+runs the same analyzer.
 
 Provenance: proposed 2026-12-04 from jakob1379/pacify@0d8ff46 with Dart 3.10.1
 from Flutter 3.38.3. Three probe files checked the exit codes. Unverified: a
