@@ -79,7 +79,7 @@ Triage: a result without `line` is a syntax error; validate it under section 6.
 Other results are Low, as counts per kind with example locations. A deadnix
 result and a nixf-tidy `sema-unused-def-*` at one `file:line` are one finding.
 
-Known noise: none seen.
+Known noise: none recorded.
 
 ## nixf-tidy
 
@@ -111,7 +111,7 @@ Triage: validate every severity 1, such as `parse-*`, `sema-undefined-variable`
 and `sema-duplicated-attrname`, under section 6. Severity 2 is Low, as counts
 per `sname` with example locations.
 
-Known noise: none seen.
+Known noise: none recorded.
 
 ## nixfmt
 
@@ -141,7 +141,7 @@ parse error, which the other tools already report.
 
 Triage: one Low finding, the count and list of unformatted files.
 
-Known noise: none seen.
+Known noise: none recorded.
 
 Provenance: tested 2026-12-09 on jakob1379/nix-config@38dec6d (42 files) with
 the commands above: statix 0.6.0-unstable-2026-11-20 exited 1 with 20 code-20
