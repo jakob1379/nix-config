@@ -871,6 +871,10 @@ For each unprofiled stack:
    [stacks/_template.md](stacks/_template.md) with what this trial observed: the
    `Detect:` predicate, exact command, exit-status meaning, success check,
    extraction, and the noise you saw. Record what the trial left unverified.
+   Keep the template's structure: one `##` section per tool with every label in
+   the template's order, `none recorded` for a label with nothing to say, `Run:`
+   alone on its line, `Provenance:` as the closing paragraph, and no other
+   headings or labels.
 
 For each broken profile (section 5.1), write
 `proposed-stacks/<stack>.feedback.md` with the failing command, the error, the
