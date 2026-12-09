@@ -85,7 +85,7 @@ Known noise: none seen.
 
 Version rule: `nix eval --raw nixpkgs#nixf.version`; record it.
 
-Run, one file per call on stdin:
+Run:
 
 ```bash
 tidy=$(nix build --no-link --print-out-paths nixpkgs#nixf)/bin/nixf-tidy
@@ -117,16 +117,17 @@ Known noise: none seen.
 
 Version rule: `nix eval --raw nixpkgs#nixfmt.version`; record it.
 
-Run, unless a tracked file names `alejandra` or `nixpkgs-fmt` as the
-repository's formatter, for example in a flake `formatter`, treefmt or
-pre-commit config; then record the lane as
-`not applicable: formats with <tool>`:
+Run:
 
 ```bash
 nix run nixpkgs#nixfmt -- --check -- "${nixfiles[@]}" \
   > .scanner-report-artifacts/nixfmt-stdout.txt \
   2> .scanner-report-artifacts/nixfmt-stderr.txt
 ```
+
+Skip it when a tracked file names `alejandra` or `nixpkgs-fmt` as the
+repository's formatter, for example in a flake `formatter`, treefmt or
+pre-commit config, and record the lane as `not applicable: formats with <tool>`.
 
 Never: `nixfmt` without `--check`, or `nixfmt-tree`: treefmt has no dry run.
 
