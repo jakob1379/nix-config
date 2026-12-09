@@ -94,6 +94,10 @@
       url = "github:miradorlabs/homebrew-tap";
       flake = false;
     };
+    tstack-src = {
+      url = "github:t3dotgg/tstack";
+      flake = false;
+    };
     vicinae-extensions = {
       url = "github:vicinaehq/extensions";
       inputs.nixpkgs.follows = "nixpkgs";

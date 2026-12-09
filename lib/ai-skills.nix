@@ -6,8 +6,12 @@ let
       builtins.readDir "${inputs.emil-skill-src}/skills"
     )
   );
+  tstackSkills = lib.mapAttrs (name: _: "${inputs.tstack-src}/skills/${name}") (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir "${inputs.tstack-src}/skills")
+  );
 in
 emilSkills
+// tstackSkills
 // {
   aggregate-code-quality-report = ../dotfiles/skills/aggregate-code-quality-report;
   asd-ste100 = "${inputs.asd-ste100-skill-src}";

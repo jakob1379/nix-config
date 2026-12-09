@@ -695,6 +695,7 @@
         "solidcraft": "solidcraft",
         "superpowers-src": "superpowers-src",
         "terma-tap-src": "terma-tap-src",
+        "tstack-src": "tstack-src",
         "vicinae-extensions": "vicinae-extensions",
         "waytorandr": "waytorandr",
         "zen-browser": "zen-browser"
@@ -851,6 +852,22 @@
       "original": {
         "owner": "numtide",
         "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "tstack-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796465767,
+        "narHash": "sha256-Fj1dlNlhsz0oNF0BhTE1S94HidufWLdor3Xd5L8WXcY=",
+        "owner": "t3dotgg",
+        "repo": "tstack",
+        "rev": "1a1d7b076a633d31a33b2f3b984b7f9a9351246d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "t3dotgg",
+        "repo": "tstack",
         "type": "github"
       }
     },
