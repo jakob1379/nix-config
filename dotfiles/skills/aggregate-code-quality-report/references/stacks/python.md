@@ -43,11 +43,22 @@ required analysis did not finish, for example when `api.osv.dev` is blocked.
 
 Success check: exit 0, and `skylos.json` parses with an empty `analysis_errors`.
 
-Extract: none recorded.
+Extract: `issue_summary.by_category`, the length of each `unused_*` array, and
+`jq '[(.danger, .secrets, .dependency_vulnerabilities, .quality)[] | {rule_id, severity, file, line, message}]'`.
 
-Triage: none recorded.
+Triage:
 
-Known noise: none recorded.
+- `danger` and `secrets`: validate every `CRITICAL` and `HIGH` under section 6
+  of the workflow.
+- `dependency_vulnerabilities`: confirm the version the repository resolves is
+  inside `metadata.affected_range`.
+- `quality`: validate `HIGH`; the rest is Low unless corroborated.
+- `unused_*`: Low unless corroborated.
+- A `secrets` finding and a `quality` `SKY-L014` (hardcoded credential) at one
+  `file:line` are one finding.
+
+Known noise: in a repository with no commits, Skylos exits 2 with
+`security regression unavailable` in `analysis_errors`.
 
 ## PySCN
 
@@ -116,5 +127,7 @@ Known noise: none recorded.
 Provenance: tested 2026-12-04 on jakob1379/Roskilde-tunes@5c2046e with Skylos
 5.10.0, PySCN 1.33.4 and ai-slop-detector 3.21.0. Unverified: the exit status of
 PySCN and Slop Detector on a failed run, and Skylos `--trace` on a repository
-with tests. shortcut: no tool has Triage, and Skylos has no Extract; record them
-from the next run.
+with tests. Skylos 5.11.0 was checked on 2026-12-09 on a fixture with one
+finding of each kind: the `jq` extract returned all 13 findings, and a run
+before the first commit exited 2. shortcut: PySCN and Slop Detector have no
+Triage; record it from the next run.
