@@ -192,6 +192,10 @@
     enable = true;
     useNautilus = false;
   };
+  xdg.portal = {
+    extraPortals = [ pkgs.xdg-desktop-portal-wlr ];
+    config.niri."org.freedesktop.impl.portal.Screenshot" = "wlr";
+  };
 
   services.clamav = {
     daemon.enable = false;
