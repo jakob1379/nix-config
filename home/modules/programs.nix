@@ -277,6 +277,7 @@ in
               "https://app.pendo.io/mcp/*"
               "https://api.fireflies.ai/mcp"
               "https://mcp.similarweb.com/*"
+              "https://mcp.figma.com/*"
             ];
             statusLine = {
               type = "command";
