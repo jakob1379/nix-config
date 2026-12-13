@@ -19,6 +19,9 @@
 
   time.timeZone = "Europe/Copenhagen";
 
+  # amdgpu firmware for the Radeon 680M passed through from Proxmox (VAAPI for Jellyfin).
+  hardware.enableRedistributableFirmware = true;
+
   services.qemuGuest.enable = true;
   services.resolved.enable = true;
   services.netbird.enable = true;
