@@ -166,6 +166,13 @@
             home = self.homeConfigurations."jsg@amd";
             installScript = ./install.sh;
           };
+          homelab-t3code = import ./tests/homelab-t3code.nix {
+            inherit inputs;
+            pkgs = import nixpkgs {
+              inherit (pkgs.stdenv.hostPlatform) system;
+              config.allowUnfreePredicate = lib.allowUnfreePredicate;
+            };
+          };
         }
       );
       packages = forAllSystems (
