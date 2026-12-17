@@ -1,6 +1,5 @@
 {
   config,
-  inputs,
   lib,
   pkgs,
   ...
@@ -16,14 +15,6 @@ let
 in
 {
   options.programs.terma = {
-    enable = lib.mkEnableOption "terma";
-    package = lib.mkOption {
-      type = lib.types.package;
-      default = pkgs.callPackage ../../pkgs/terma/package.nix { inherit (inputs) terma-tap-src; };
-    };
-    enableClaudeCodeIntegration = lib.mkEnableOption "terma hooks in Claude Code" // {
-      default = config.programs.claude-code.enable;
-    };
     profile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -42,34 +33,19 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ cfg.package ];
-    programs.claude-code = lib.mkIf cfg.enableClaudeCodeIntegration {
-      plugins.terma = "${cfg.package}/share/claude-code/plugins/terma";
+    programs.terma.agents.claude.enable = lib.mkDefault config.programs.claude-code.enable;
+    programs.claude-code = lib.mkIf cfg.agents.claude.enable {
       mcpServers.terma = {
         type = "http";
         url = "https://mcp.terma.ai/mcp";
         headersHelper = "${mcpHeadersHelper}";
       };
       settings = {
-        otelHeadersHelper = "${lib.getExe' cfg.package "terma"} relay auth-header --json || echo '{}'";
         statusLine.command = lib.mkForce "command -v terma >/dev/null 2>&1 && exec terma hook statusline || exec /bin/sh -c ${lib.escapeShellArg cfg.statusLineRenderer}";
-        env = {
-          TERMA_PROFILE = lib.mkIf (cfg.profile != null) cfg.profile;
-          CLAUDE_CODE_ENABLE_TELEMETRY = "1";
-          CLAUDE_CODE_ENHANCED_TELEMETRY_BETA = "1";
-          OTEL_TRACES_EXPORTER = "otlp";
-          OTEL_LOGS_EXPORTER = "otlp";
-          OTEL_METRICS_EXPORTER = "otlp";
-          OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf";
-          OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:43180";
-          OTEL_LOG_USER_PROMPTS = "1";
-          OTEL_LOG_ASSISTANT_RESPONSES = "1";
-          OTEL_LOG_TOOL_DETAILS = "1";
-          OTEL_LOG_TOOL_CONTENT = "1";
-        };
+        env.TERMA_PROFILE = lib.mkIf (cfg.profile != null) cfg.profile;
       };
     };
-    xdg.configFile."terma/setup/claude-statusline.json" = lib.mkIf cfg.enableClaudeCodeIntegration {
+    xdg.configFile."terma/setup/claude-statusline.json" = lib.mkIf cfg.agents.claude.enable {
       text = builtins.toJSON {
         "${config.home.homeDirectory}/.claude/settings.json".previous = {
           type = "command";
@@ -77,7 +53,7 @@ in
         };
       };
     };
-    systemd.user.services.terma-relay = lib.mkIf cfg.enableClaudeCodeIntegration {
+    systemd.user.services.terma-relay = lib.mkIf cfg.agents.claude.enable {
       Unit.Description = "terma local OTLP relay";
       Service = {
         ExecStart = "${lib.getExe' cfg.package "terma"} relay run --service --idle 0 --quiet";
@@ -88,7 +64,7 @@ in
       };
       Install.WantedBy = [ "default.target" ];
     };
-    systemd.user.paths.terma-relay = lib.mkIf cfg.enableClaudeCodeIntegration {
+    systemd.user.paths.terma-relay = lib.mkIf cfg.agents.claude.enable {
       Unit.Description = "Start the terma relay after sign-in";
       Path.PathChanged = relayToken;
       Install.WantedBy = [ "default.target" ];

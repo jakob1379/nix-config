@@ -454,6 +454,29 @@
         "type": "github"
       }
     },
+    "nix-terma": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "nixpkgs-x86_64-darwin": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796677525,
+        "narHash": "sha256-uBCD0NVtLI0o+P0dbbAkO8Wb/RydhX/I4D6xQzUTdS8=",
+        "owner": "miradorlabs",
+        "repo": "nix-terma",
+        "rev": "101c7dc7ff1173dbf3a7634c29616841d269489e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "miradorlabs",
+        "repo": "nix-terma",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795911899,
@@ -686,6 +709,7 @@
         "navi-cheats-src": "navi-cheats-src",
         "navi-tldr-pages-src": "navi-tldr-pages-src",
         "nix-index-database": "nix-index-database",
+        "nix-terma": "nix-terma",
         "nixpkgs": "nixpkgs",
         "nixpkgs-small": "nixpkgs-small",
         "nixpkgs-t3code": "nixpkgs-t3code",
@@ -694,7 +718,6 @@
         "ponytail-src": "ponytail-src",
         "solidcraft": "solidcraft",
         "superpowers-src": "superpowers-src",
-        "terma-tap-src": "terma-tap-src",
         "tstack-src": "tstack-src",
         "vicinae-extensions": "vicinae-extensions",
         "waytorandr": "waytorandr",
@@ -815,22 +838,6 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
-        "type": "github"
-      }
-    },
-    "terma-tap-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796653089,
-        "narHash": "sha256-u9DtzCde6NG52C5l9e3Ir2gvtyW+DI4CivTcVyjcK3Y=",
-        "owner": "miradorlabs",
-        "repo": "homebrew-tap",
-        "rev": "c6f0ee484dfeda94f912a218044147156c8bf8ee",
-        "type": "github"
-      },
-      "original": {
-        "owner": "miradorlabs",
-        "repo": "homebrew-tap",
         "type": "github"
       }
     },

@@ -17,6 +17,11 @@
       url = "github:nix-community/nix-index-database";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    nix-terma = {
+      url = "github:miradorlabs/nix-terma";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixpkgs-x86_64-darwin.follows = "nixpkgs";
+    };
     agent-skills = {
       url = "github:Kyure-A/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -88,10 +93,6 @@
     };
     superpowers-src = {
       url = "github:obra/superpowers";
-      flake = false;
-    };
-    terma-tap-src = {
-      url = "github:miradorlabs/homebrew-tap";
       flake = false;
     };
     tstack-src = {
