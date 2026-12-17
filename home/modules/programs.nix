@@ -16,7 +16,7 @@ let
     else
       lib.warn "emacs31-pgtk is no longer 31.1: check the fill-column-indicator crash fix landed upstream, then remove emacsPgtk patch in home/modules/programs.nix" pkgs.emacs31-pgtk;
   tmuxScripts = import ../../nix/tmux-scripts.nix { inherit pkgs; };
-  aiSkills = import ../../lib/ai-skills.nix { inherit inputs lib; };
+  aiSkills = import ../../lib/ai-skills.nix { inherit inputs lib pkgs; };
   mattpocockSkills =
     (lib.importJSON "${inputs.mattpocock-skills-src}/.claude-plugin/plugin.json").skills;
 in
@@ -264,8 +264,11 @@ in
             tui = "fullscreen";
             sandbox.enabled = true;
             agentPushNotifEnabled = true;
-            includeCoAuthoredBy = false;
-            attribution.sessionUrl = false;
+            attribution = {
+              commit = "";
+              pr = "";
+              sessionUrl = false;
+            };
             permissions.defaultMode = "auto";
             deniedMcpServers = map (serverUrl: { inherit serverUrl; }) [
               "https://mcp.atlassian.com/*"
