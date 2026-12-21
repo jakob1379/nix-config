@@ -389,6 +389,12 @@ window-rule {
     open-on-workspace "2"
 }
 
+window-rule {
+    match at-startup=true app-id=r#"^zen$"#
+    match at-startup=true app-id=r#"^com\.t3tools\.T3Code$"#
+    default-column-width { proportion 1.0; }
+}
+
 debug {
     // Allows notification actions and window activation from Noctalia.
     honor-xdg-activation-with-invalid-serial
