@@ -29,7 +29,6 @@ inputs.home-manager.lib.homeManagerConfiguration {
       (import ../overlays/t3code-pr589125.nix inputs.nixpkgs-t3code)
       (import ../overlays/t3code-native-addons.nix)
       (import ../overlays/t3code-preview-browser.nix)
-      (final: _: { solidcraft = inputs.solidcraft.packages.${final.stdenv.hostPlatform.system}.default; })
     ];
   };
   modules = [

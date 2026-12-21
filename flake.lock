@@ -567,7 +567,6 @@
         "numtide-llm-agents": "numtide-llm-agents",
         "open-code-review-src": "open-code-review-src",
         "ponytail-src": "ponytail-src",
-        "solidcraft": "solidcraft",
         "superpowers-src": "superpowers-src",
         "tstack-src": "tstack-src",
         "vicinae-extensions": "vicinae-extensions",
@@ -593,26 +592,6 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "type": "github"
-      }
-    },
-    "solidcraft": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1796104648,
-        "narHash": "sha256-EcjG6z5paVFtoBQAx9wRz2qhiG/qfUjNN5znwuR5ugo=",
-        "owner": "tangency-labs",
-        "repo": "solidcraft",
-        "rev": "7041d306199b789e8125477a4bb1e151ba628b86",
-        "type": "github"
-      },
-      "original": {
-        "owner": "tangency-labs",
-        "repo": "solidcraft",
         "type": "github"
       }
     },
