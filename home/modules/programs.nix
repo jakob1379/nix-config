@@ -893,10 +893,12 @@ in
           substituters = [
             "https://cache.nixos.org/"
             "https://jakob1379.cachix.org"
+            "https://cache.numtide.com"
           ];
           trusted-public-keys = [
             "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
             "jakob1379.cachix.org-1:BGOTkTeW2DuuYzV6PJ1VlLwGNYRgPLHfKukS6XyxDm0="
+            "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
           ];
           max-jobs = 4;
           experimental-features = [

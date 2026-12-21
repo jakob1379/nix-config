@@ -21,18 +21,13 @@ let
   btopRocm = pkgs.btop.override {
     rocmSupport = true;
   };
-  # hermesAgent = inputs.hermes-agent.packages.${system}.default;
-  # hermesAgentWithEspeak = pkgs.symlinkJoin {
-  #   name = "hermes-agent-with-espeak-ng";
-  #   paths = [ hermesAgent ];
-  #   nativeBuildInputs = [ pkgs.makeWrapper ];
-  #   postBuild = ''
-  #     for bin in hermes hermes-agent hermes-acp; do
-  #       wrapProgram "$out/bin/$bin" \
-  #         --suffix PATH : ${lib.makeBinPath [ pkgs.espeak-ng ]}
-  #     done
-  #   '';
-  # };
+  hermes = inputs.numtide-llm-agents.packages.${system}.hermes-agent;
+  hermesOfficialPlugins = pkgs.fetchFromGitHub {
+    owner = "NousResearch";
+    repo = "hermes-official-plugins";
+    rev = "2fadff8773c28cc499e3688fe43e54bec8bbfc87";
+    hash = "sha256-NGdtFNaP1bw0pr+FbkDORgLGBfM/FXHvmuQ1cLNmyxk=";
+  };
 in
 {
   customGit = {
@@ -53,7 +48,7 @@ in
       adw-gtk3
       cachix
       glab
-      # hermesAgentWithEspeak
+      hermes
       solidcraft
       btopRocm
       # teams-for-linux
@@ -62,4 +57,16 @@ in
       nwg-look
     ]
   );
+
+  # Hermes stages plugins by copy+rename, which fails on read-only store dirs, and rewrites config.yaml itself;
+  # so install a writable plugin copy and enforce the Docker sandbox for tool calls instead of owning either file
+  home.activation.hermes = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    plugin="$HOME/.hermes/plugins/claude-subscription-directsdk"
+    run ${pkgs.coreutils}/bin/rm -rf "$plugin"
+    run ${pkgs.coreutils}/bin/mkdir -p "$HOME/.hermes/plugins"
+    run ${pkgs.coreutils}/bin/cp -r --no-preserve=mode ${hermesOfficialPlugins}/claude-subscription-directsdk "$plugin"
+    for kv in backend=docker cwd=/workspace docker_mount_cwd_to_workspace=true docker_run_as_host_user=true; do
+      run ${hermes}/bin/hermes config set "terminal.''${kv%%=*}" "''${kv#*=}" >/dev/null
+    done
+  '';
 }
