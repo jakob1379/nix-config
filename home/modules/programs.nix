@@ -16,9 +16,21 @@ let
     else
       lib.warn "emacs31-pgtk is no longer 31.1: check the fill-column-indicator crash fix landed upstream, then remove emacsPgtk patch in home/modules/programs.nix" pkgs.emacs31-pgtk;
   tmuxScripts = import ../../nix/tmux-scripts.nix { inherit pkgs; };
-  aiSkills = import ../../lib/ai-skills.nix { inherit inputs lib pkgs; };
+  aiSkills = import ../../lib/ai-skills.nix { inherit inputs lib; };
   mattpocockSkills =
     (lib.importJSON "${inputs.mattpocock-skills-src}/.claude-plugin/plugin.json").skills;
+  # tstack ships no plugin manifest; add one so it installs as a namespaced plugin like mattpocock-skills
+  tstack = pkgs.runCommand "tstack" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    cp -r ${inputs.tstack-src} $out
+    chmod -R u+w $out
+    cd $out
+    # Manual-only: attribution notes on comments only when explicitly asked for.
+    sed -i '/^description:/a disable-model-invocation: true' skills/leaving-pr-comments/SKILL.md
+    printf 'policy:\n  allow_implicit_invocation: false\n' >> skills/leaving-pr-comments/agents/openai.yaml
+    grep -q '^disable-model-invocation: true$' skills/leaving-pr-comments/SKILL.md
+    mkdir .claude-plugin
+    jq -n '{name: "tstack", skills: $ARGS.positional}' --args $(printf './%s\n' skills/*) > .claude-plugin/plugin.json
+  '';
 in
 {
   imports = [
@@ -84,11 +96,7 @@ in
               open-code-review = "${inputs.open-code-review-src}/plugins/open-code-review/claude-code";
               ponytail = inputs.ponytail-src;
               superpowers = inputs.superpowers-src;
-              tstack = pkgs.runCommand "tstack-claude-plugin" { } ''
-                mkdir -p $out/.claude-plugin
-                cp -r ${inputs.tstack-src}/skills $out/skills
-                echo '{"name":"tstack"}' > $out/.claude-plugin/plugin.json
-              '';
+              inherit tstack;
             }
           );
       };
@@ -177,10 +185,7 @@ in
                 input = "mattpocock-skills-src";
                 subdir = "skills";
               };
-              tstack = {
-                input = "tstack-src";
-                subdir = "skills";
-              };
+              tstack.path = "${tstack}/skills";
             };
           skills = {
             enable = lib.attrNames aiSkills;

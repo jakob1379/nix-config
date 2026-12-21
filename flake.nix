@@ -183,7 +183,7 @@
                 '')
                 (
                   import ./lib/ai-skills.nix {
-                    inherit inputs pkgs;
+                    inherit inputs;
                     inherit (nixpkgs) lib;
                   }
                 )
