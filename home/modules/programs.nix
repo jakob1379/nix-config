@@ -84,6 +84,11 @@ in
               open-code-review = "${inputs.open-code-review-src}/plugins/open-code-review/claude-code";
               ponytail = inputs.ponytail-src;
               superpowers = inputs.superpowers-src;
+              tstack = pkgs.runCommand "tstack-claude-plugin" { } ''
+                mkdir -p $out/.claude-plugin
+                cp -r ${inputs.tstack-src}/skills $out/skills
+                echo '{"name":"tstack"}' > $out/.claude-plugin/plugin.json
+              '';
             }
           );
       };
@@ -172,6 +177,10 @@ in
                 input = "mattpocock-skills-src";
                 subdir = "skills";
               };
+              tstack = {
+                input = "tstack-src";
+                subdir = "skills";
+              };
             };
           skills = {
             enable = lib.attrNames aiSkills;
@@ -179,6 +188,7 @@ in
               "superpowers"
               "ponytail"
               "open-code-review"
+              "tstack"
             ];
             explicit = lib.listToAttrs (
               map (
