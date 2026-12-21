@@ -25,6 +25,14 @@ let
       upstream.overrideAttrs { buildInputs = [ pkgs.sqlite ]; }
     else
       lib.warn "ai-usagebar sets buildInputs upstream: remove ai-usagebar override in home/modules/package-sets.nix" upstream;
+  # upstream re-tagged v0.5, so the nixpkgs src hash no longer matches
+  wifi-qr =
+    if pkgs.wifi-qr.src.outputHash == "sha256-lwQWAPoS+NWCXrG40yjNsp90TiGFp9fJiszV2iaykRQ=" then
+      pkgs.wifi-qr.overrideAttrs (old: {
+        src = old.src.override { hash = "sha256-CdWTcijTJ8J/mnbExx2+YZFAeqfefiIpavYsNQRUUFQ="; };
+      })
+    else
+      lib.warn "wifi-qr src hash fixed upstream: remove wifi-qr override in home/modules/package-sets.nix" pkgs.wifi-qr;
 in
 {
   core =
