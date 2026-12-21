@@ -279,6 +279,7 @@ in
       runtimeInputs = [
         hsu
         pkgs.coreutils
+        pkgs.jq
         pkgs.nh
         pkgs.nix
         pkgs.uv

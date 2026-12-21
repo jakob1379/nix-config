@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+win=$(niri msg --json focused-window 2>/dev/null | jq -r '.id // empty') || win=
+attention() {
+  notify-send -u critical -a update-all update-all "$1" 2>/dev/null || true
+  [[ -n $win ]] && niri msg action set-window-urgent --id "$win" 2>/dev/null || true
+}
+on_exit() {
+  local rc=$?
+  if ((rc)); then attention "failed (exit $rc)"; else attention "done"; fi
+}
+trap on_exit EXIT
+
 sudo -v
 nix-channel --update &
 sudo nix-channel --update &
@@ -12,5 +23,6 @@ uv tool upgrade --all &
 
 wait
 
+sudo -n true 2>/dev/null || attention "sudo password needed for nh os switch"
 sudo -v
 nh os switch "$HOME/.config/home-manager/"
