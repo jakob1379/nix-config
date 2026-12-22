@@ -26,9 +26,6 @@ inputs.home-manager.lib.homeManagerConfiguration {
       inputs.flyline.overlays.default
       (import ../overlays/flyline.nix)
       (_: _: inputs.nixpkgs.lib.getAttrs fromSmall smallPkgs)
-      (import ../overlays/t3code-pr589125.nix inputs.nixpkgs-t3code)
-      (import ../overlays/t3code-native-addons.nix)
-      (import ../overlays/t3code-preview-browser.nix)
     ];
   };
   modules = [
