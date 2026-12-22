@@ -14,8 +14,12 @@ fi
 
 nh home switch --update "$@" || exit
 
-# shortcut: assumes the flake is $NH_HOME_FLAKE or $NH_FLAKE, not a positional installable
-flake="${NH_HOME_FLAKE:-${NH_FLAKE:-}}"
+# shortcut: a positional installable is only seen as the first argument; options before it fall back to the env
+if [[ $# -gt 0 && $1 != -* ]]; then
+	flake="${1%%#*}"
+else
+	flake="${NH_HOME_FLAKE:-${NH_FLAKE:-}}"
+fi
 if [[ -n "$flake" ]] && git -C "$flake" rev-parse --git-dir >/dev/null 2>&1 &&
 	! git -C "$flake" diff --quiet HEAD -- flake.lock; then
 	git -C "$flake" commit -m "chore(flake): update inputs" -- flake.lock

@@ -66,8 +66,12 @@ in
     run ${pkgs.coreutils}/bin/mkdir -p "$HOME/.hermes/plugins"
     run ${pkgs.coreutils}/bin/rm -rf "$staged"
     run ${pkgs.coreutils}/bin/cp -r --no-preserve=mode ${hermesOfficialPlugins}/claude-subscription-directsdk "$staged"
-    run ${pkgs.coreutils}/bin/rm -rf "$plugin"
-    run ${pkgs.coreutils}/bin/mv "$staged" "$plugin"
+    if [[ -e "$plugin" ]]; then
+      run ${pkgs.coreutils}/bin/mv -T --exchange "$staged" "$plugin"
+      run ${pkgs.coreutils}/bin/rm -rf "$staged"
+    else
+      run ${pkgs.coreutils}/bin/mv "$staged" "$plugin"
+    fi
     for kv in backend=docker cwd=/workspace docker_mount_cwd_to_workspace=true docker_run_as_host_user=true; do
       run ${hermes}/bin/hermes config set "terminal.''${kv%%=*}" "''${kv#*=}" >/dev/null
     done
