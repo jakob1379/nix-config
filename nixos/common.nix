@@ -197,7 +197,11 @@
     config.niri."org.freedesktop.impl.portal.Screenshot" = "wlr";
   };
   # wlr 0.9.0 writes every capture to /tmp/out.png; keep it private to the user
-  systemd.user.services.xdg-desktop-portal-wlr.serviceConfig.UMask = "0077";
+  systemd.user.services.xdg-desktop-portal-wlr.serviceConfig = {
+    UMask = "0077";
+    # an older capture keeps its mode when grim overwrites it
+    ExecStartPre = "-${pkgs.coreutils}/bin/rm -f /tmp/out.png";
+  };
 
   services.clamav = {
     daemon.enable = false;
