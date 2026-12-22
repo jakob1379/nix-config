@@ -62,9 +62,12 @@ in
   # so install a writable plugin copy and enforce the Docker sandbox for tool calls instead of owning either file
   home.activation.hermes = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     plugin="$HOME/.hermes/plugins/claude-subscription-directsdk"
-    run ${pkgs.coreutils}/bin/rm -rf "$plugin"
+    staged="$HOME/.hermes/.claude-subscription-directsdk.new"
     run ${pkgs.coreutils}/bin/mkdir -p "$HOME/.hermes/plugins"
-    run ${pkgs.coreutils}/bin/cp -r --no-preserve=mode ${hermesOfficialPlugins}/claude-subscription-directsdk "$plugin"
+    run ${pkgs.coreutils}/bin/rm -rf "$staged"
+    run ${pkgs.coreutils}/bin/cp -r --no-preserve=mode ${hermesOfficialPlugins}/claude-subscription-directsdk "$staged"
+    run ${pkgs.coreutils}/bin/rm -rf "$plugin"
+    run ${pkgs.coreutils}/bin/mv "$staged" "$plugin"
     for kv in backend=docker cwd=/workspace docker_mount_cwd_to_workspace=true docker_run_as_host_user=true; do
       run ${hermes}/bin/hermes config set "terminal.''${kv%%=*}" "''${kv#*=}" >/dev/null
     done
