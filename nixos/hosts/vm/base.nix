@@ -7,6 +7,7 @@
 {
   imports = [
     (modulesPath + "/profiles/qemu-guest.nix")
+    ./t3code.nix
   ];
 
   networking.hostName = "homelab";
