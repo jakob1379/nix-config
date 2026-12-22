@@ -138,7 +138,7 @@ in
                 flyline set-agent-mode \
                   --system-prompt "Be concise. Answer with a JSON array of at most 3 items with objects containing: command and description. Command will be a Bash command. " \
                   --trigger-prefix ': ' \
-                  --command '${lib.getExe pkgs.claude-code} --model claude-opus-5-5 --effort low --print'
+                  --command '${lib.getExe pkgs.claude-code} --model claude-opus-5-6 --effort low --print'
               ''}
               fi
             '')
@@ -265,7 +265,7 @@ in
               CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1";
             };
             autoMemoryEnabled = false;
-            model = "claude-opus-5-5";
+            model = "claude-opus-5-6";
             tui = "fullscreen";
             sandbox.enabled = true;
             agentPushNotifEnabled = true;
