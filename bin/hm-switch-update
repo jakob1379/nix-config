@@ -23,6 +23,9 @@ else
 		[[ $arg == -* ]] || flake=""
 	done
 fi
+for arg in "$@"; do
+	[[ $arg == --dry || $arg == -n ]] && flake=""
+done
 if [[ -n "$flake" ]] && git -C "$flake" rev-parse --git-dir >/dev/null 2>&1 &&
 	! git -C "$flake" diff --quiet HEAD -- flake.lock; then
 	git -C "$flake" commit -m "chore(flake): update inputs" -- flake.lock

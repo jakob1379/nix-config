@@ -200,7 +200,7 @@
   systemd.user.services.xdg-desktop-portal-wlr.serviceConfig = {
     UMask = "0077";
     # an older capture keeps its mode when grim overwrites it
-    ExecStartPre = "-${pkgs.coreutils}/bin/rm -f /tmp/out.png";
+    ExecStartPre = "-${pkgs.coreutils}/bin/chmod 0600 /tmp/out.png";
   };
 
   services.clamav = {
