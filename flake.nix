@@ -40,11 +40,6 @@
     };
     # no nixpkgs follows: keeps store paths identical to cache.numtide.com
     numtide-llm-agents.url = "github:numtide/llm-agents.nix";
-    # https://github.com/NixOS/nixpkgs/pull/589125 (t3code 0.1.8 -> 0.1.14)
-    nixpkgs-t3code = {
-      url = "github:iamanaws/nixpkgs/42f4ded801ecccc9875e776d4c8acdd92b6b73df";
-      flake = false;
-    };
     navi-cheats-src = {
       url = "github:denisidoro/cheats";
       flake = false;
