@@ -12,4 +12,11 @@ if command -v gh >/dev/null 2>&1 && [[ "${NIX_CONFIG:-}" != *"github.com="* ]]; 
 	fi
 fi
 
-exec nh home switch --update "$@"
+nh home switch --update "$@" || exit
+
+# shortcut: assumes the flake is $NH_HOME_FLAKE or $NH_FLAKE, not a positional installable
+flake="${NH_HOME_FLAKE:-${NH_FLAKE:-}}"
+if [[ -n "$flake" ]] && git -C "$flake" rev-parse --git-dir >/dev/null 2>&1 &&
+	! git -C "$flake" diff --quiet HEAD -- flake.lock; then
+	git -C "$flake" commit -m "chore(flake): update inputs" -- flake.lock
+fi

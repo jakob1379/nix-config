@@ -12,6 +12,7 @@ let
     name = "hsu";
     runtimeInputs = [
       pkgs.gh
+      pkgs.git
       pkgs.nh
     ];
     text = builtins.readFile ../../bin/hm-switch-update;
