@@ -14,11 +14,14 @@ fi
 
 nh home switch --update "$@" || exit
 
-# shortcut: a positional installable is only seen as the first argument; options before it fall back to the env
+# a non-option argument after an option may be the installable or an option value: skip the commit then
+flake="${NH_HOME_FLAKE:-${NH_FLAKE:-}}"
 if [[ $# -gt 0 && $1 != -* ]]; then
 	flake="${1%%#*}"
 else
-	flake="${NH_HOME_FLAKE:-${NH_FLAKE:-}}"
+	for arg in "$@"; do
+		[[ $arg == -* ]] || flake=""
+	done
 fi
 if [[ -n "$flake" ]] && git -C "$flake" rev-parse --git-dir >/dev/null 2>&1 &&
 	! git -C "$flake" diff --quiet HEAD -- flake.lock; then
