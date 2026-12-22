@@ -196,6 +196,8 @@
     extraPortals = [ pkgs.xdg-desktop-portal-wlr ];
     config.niri."org.freedesktop.impl.portal.Screenshot" = "wlr";
   };
+  # wlr 0.9.0 writes every capture to /tmp/out.png; keep it private to the user
+  systemd.user.services.xdg-desktop-portal-wlr.serviceConfig.UMask = "0077";
 
   services.clamav = {
     daemon.enable = false;
