@@ -7,16 +7,11 @@ let
   names = lib.filter (name: !lib.hasPrefix "group:" name) (
     bar.start ++ bar.center ++ bar.end ++ lib.concatMap (group: group.members) bar.capsule_group
   );
-  # `config validate` checks [widget.*] types, not the names a bar lists, so give each bare name a table.
   probe = lib.recursiveUpdate settings {
     plugins.enabled = [ "jakob1379/waytorandr" ];
-    widget =
-      lib.genAttrs (lib.filter (name: !settings.widget ? ${name}) names) (name: {
-        type = name;
-      })
-      // {
-        waytorandr.type = "jakob1379/waytorandr:widget";
-      };
+    widget = lib.genAttrs names (_: { }) // {
+      waytorandr.type = "jakob1379/waytorandr:widget";
+    };
   };
 in
 pkgs.runCommand "noctalia-widgets-test" { } ''
