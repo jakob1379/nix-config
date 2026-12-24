@@ -152,6 +152,10 @@
             home = self.homeConfigurations."jsg@amd";
             installScript = ./install.sh;
           };
+          server = import ./tests/server.nix {
+            inherit pkgs;
+            serverModule = ./nixos/hosts/vm/base.nix;
+          };
         }
       );
       packages = forAllSystems (
