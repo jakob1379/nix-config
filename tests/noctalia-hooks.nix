@@ -24,6 +24,7 @@ pkgs.runCommand "noctalia-hooks-test" { nativeBuildInputs = [ pkgs.niri ]; } ''
 
   status=0
   niri validate -c config/niri/config.kdl || { echo "FAIL: niri without noctalia.kdl"; status=1; }
+  sed '/^layout {/q' config/niri/config.kdl | grep '^include .*noctalia.kdl' || { echo "FAIL: noctalia.kdl must come before layout"; status=1; }
   bash ${templates}/niri/apply.sh apply || { echo "FAIL: niri hook"; status=1; }
   bash ${templates}/gtk/apply.sh light || { echo "FAIL: gtk hook"; status=1; }
   bash ${yaziHook} || { echo "FAIL: yazi hook"; status=1; }
