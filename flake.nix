@@ -156,6 +156,10 @@
             inherit pkgs;
             serverModule = ./nixos/hosts/vm/base.nix;
           };
+          noctalia-hooks = import ./tests/noctalia-hooks.nix {
+            inherit pkgs;
+            home = self.homeConfigurations."jsg@amd";
+          };
         }
       );
       packages = forAllSystems (

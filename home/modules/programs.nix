@@ -649,6 +649,21 @@ in
               mode = "auto";
               source = "wallpaper";
               wallpaper_scheme = "muted";
+              templates = {
+                builtin_ids = [
+                  "gtk3"
+                  "gtk4"
+                  "kcolorscheme"
+                  "kitty"
+                  "niri"
+                  "qt"
+                ];
+                community_ids = [
+                  "vicinae"
+                  "yazi"
+                  "zen-browser"
+                ];
+              };
             };
 
             notification.enable_daemon = true;
@@ -848,9 +863,9 @@ in
         yazi = {
           enable = true;
           shellWrapperName = "y";
-          theme.flavor = {
-            dark = "";
-            light = "";
+          theme.flavor = lib.mkIf gui {
+            dark = "noctalia";
+            light = "noctalia";
           };
         };
 
