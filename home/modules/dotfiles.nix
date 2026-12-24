@@ -2,6 +2,8 @@
   pkgs,
   lib,
   config,
+  inputs,
+  system,
   ...
 }:
 
@@ -33,6 +35,9 @@
           (lib.mkIf config.customPackages.gui.enable {
             ".local/share/bash-completion/completions/noctalia".source =
               ../../scripts/completions/noctalia-completions.sh;
+            ".local/share/noctalia/plugins/waytorandr".source = "${
+              inputs.waytorandr.packages.${system}.noctalia-plugin
+            }/share/noctalia/plugins/waytorandr";
             ".config/ai-usagebar/config.toml".source = config.lib.file.mkOutOfStoreSymlink (
               config.home.homeDirectory + "/.config/home-manager/dotfiles/ai-usagebar/config.toml"
             );

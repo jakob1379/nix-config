@@ -147,6 +147,10 @@
               '';
         }
         // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          noctalia-widgets = import ./tests/noctalia-widgets.nix {
+            inherit pkgs;
+            home = self.homeConfigurations."jsg@amd";
+          };
           vm-install = import ./tests/install.nix {
             inherit pkgs;
             home = self.homeConfigurations."jsg@amd";
