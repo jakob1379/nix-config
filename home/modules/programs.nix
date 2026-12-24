@@ -639,7 +639,6 @@ in
 
             wallpaper = {
               enabled = true;
-              directory = "${config.home.homeDirectory}/Pictures/Wallpapers";
               fill_mode = "crop";
               transition_on_startup = false;
               automation.enabled = false;
@@ -734,6 +733,10 @@ in
               clock = {
                 type = "clock";
                 format = "{:%H:%M %d/%m/%y}";
+              };
+              input-volume = {
+                type = "volume";
+                device = "input";
               };
               sysmon-cpu = {
                 type = "sysmon";
