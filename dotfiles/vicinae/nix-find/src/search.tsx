@@ -65,13 +65,16 @@ function usePreview(entry: Entry | undefined) {
     const resolve = (subcommand: string) =>
       run("nix-search-tv", [subcommand, entry.line]).catch(() => "");
     const options = optionsUrl(entry);
-    Promise.all([resolve("preview"), options ?? resolve("homepage"), resolve("source")]).then(
-      ([preview, homepage, source]) => {
+    Promise.all([resolve("preview"), options ?? resolve("homepage"), resolve("source")])
+      .then(([preview, homepage, source]) => {
         if (cancelled) return;
         setPreview(preview);
         setMarkdown(withLinks(toMarkdown(preview, entry.index), homepage, source));
-      },
-    );
+      })
+      .catch((err: Error) => {
+        if (cancelled) return;
+        showToast(Toast.Style.Failure, "Preview failed", err.message);
+      });
     return () => {
       cancelled = true;
     };
