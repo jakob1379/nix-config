@@ -1,50 +1,54 @@
 #!/usr/bin/env bash
 
-set -uo pipefail
+set -euo pipefail
 
 print_help() {
 	cat <<EOF
-Usage: $0 [-h] <source_volume> <destination_volume>
+Usage: ${0##*/} [rsync options] <source> <destination>
 
-Copy data from one Docker volume to another.
+Copy the contents of a Docker volume or folder to another, using rsync.
+A name with a slash in it is a folder, any other name is a volume.
 
-Options:
-  -h        Show this help message and exit.
+Examples:
+  ${0##*/} appdata backup               Copy new and changed files
+  ${0##*/} -nv --delete appdata backup  Show what an exact copy would change
+  ${0##*/} appdata ./backup             Copy a volume to a folder
 EOF
 }
 
-while getopts "h" opt; do
-	case ${opt} in
-		h)
-			print_help
-			exit 0
-			;;
-		\?)
-			echo "Invalid option: -$OPTARG" >&2
-			print_help
-			exit 1
-			;;
-	esac
-done
-
-shift $((OPTIND - 1))
-
-if (($# != 2)); then
-	echo "Error: Incorrect number of arguments."
+if [[ ${1:-} == -h || ${1:-} == --help ]]; then
 	print_help
+	exit 0
+fi
+
+if (($# < 2)); then
+	print_help >&2
 	exit 1
 fi
 
-volume_a="$1"
-volume_b="$2"
+options=("${@:1:$#-2}")
+source="${*: -2:1}"
+destination="${*: -1}"
 
-if docker run --rm \
-	-v "${volume_a}:/from_volume" \
-	-v "${volume_b}:/to_volume" \
-	alpine \
-	sh -c "cp -a /from_volume/. /to_volume/"; then
-	echo "Successfully copied data from volume '${volume_a}' to volume '${volume_b}'"
+if [[ ${source} == */* ]]; then
+	from="type=bind,src=$(realpath -e -- "${source}")"
 else
-	echo "An error occurred during the volume copy" >&2
-	exit 1
+	docker volume inspect "${source}" >/dev/null
+	from="type=volume,src=${source}"
 fi
+
+if [[ ${destination} == */* ]]; then
+	to="type=bind,src=$(realpath -e -- "${destination}")"
+elif [[ " ${options[*]} " =~ \ (--dry-run|-[a-zA-Z]*n[a-zA-Z]*)\  ]] &&
+	! docker volume inspect "${destination}" >/dev/null 2>&1; then
+	to="type=volume"
+else
+	to="type=volume,src=${destination:?is empty}"
+fi
+
+docker run --rm \
+	--mount "type=bind,src=/nix/store,dst=/nix/store,readonly" \
+	--mount "${from},dst=/from,readonly" \
+	--mount "${to},dst=/to" \
+	alpine \
+	"$(realpath "$(command -v rsync)")" -aHAX --numeric-ids "${options[@]}" /from/ /to/

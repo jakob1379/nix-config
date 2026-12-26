@@ -197,6 +197,7 @@ in
       name = "docker-volume-copy";
       runtimeInputs = [
         pkgs.docker
+        pkgs.rsync
       ];
       text = builtins.readFile ../../bin/docker-volume-copy;
     })

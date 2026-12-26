@@ -145,6 +145,10 @@
                 bash ${./tests/nix-find.sh} ${./bin/nix-find}
                 touch $out
               '';
+          docker-volume-copy = pkgs.runCommand "docker-volume-copy-test" { } ''
+            bash ${./tests/docker-volume-copy.sh} ${./bin/docker-volume-copy}
+            touch $out
+          '';
         }
         // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           vm-install = import ./tests/install.nix {
