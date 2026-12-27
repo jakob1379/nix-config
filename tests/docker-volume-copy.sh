@@ -66,6 +66,7 @@ refuses 'a missing destination folder' appdata ./missing
 refuses 'an empty destination' appdata ''
 refuses 'an empty destination in a dry run' -n appdata ''
 refuses 'a file as the source' ./file backup
+refuses 'a file as the destination' appdata ./file
 refuses 'a single argument' appdata
 refuses 'a third name' appdata appdata backup
 
@@ -81,19 +82,24 @@ runs 'rsync options' \
 	-v --delete --inplace --exclude 'old -new dir' appdata backup
 runs '-h with other options' \
 	type=volume,src=appdata type=volume,src=backup -h -v -- -h -v appdata backup
-for list in --exclude-from=- --files-from=/dev/stdin '-f. -'; do
+for list in --exclude-from=- --files-from=/dev/stdin --exclude-from=/dev/fd/0 --files-from=/proc/self/fd/0 \
+	'-f. -' --filter=._-; do
 	STDIN=1 runs "$list" \
 		type=volume,src=appdata type=volume,src=backup "$list" -- "$list" appdata backup
 done
 STDIN=1 runs '--exclude-from -' \
 	type=volume,src=appdata type=volume,src=backup --exclude-from - -- --exclude-from - appdata backup
-for dry_run in -n -avn -nB1024 --dry-run --list-only; do
+for dry_run in -n -avn -nB1.5K '-nf- cache dir' --dry-run --list-only; do
 	runs "$dry_run into a missing volume" \
 		type=volume,src=appdata type=volume,readonly "$dry_run" -- "$dry_run" appdata backup
 done
+STDIN=1 runs 'a dry run with a list on stdin' \
+	type=volume,src=appdata type=volume,readonly '-nf. -' -- '-nf. -' appdata backup
 mkdir "$work/volumes/backup"
 runs 'a dry run into an existing volume' \
 	type=volume,src=appdata type=volume,src=backup -n -- -n appdata backup
+copy -h appdata || fail '-h with a name did not print the help'
+[[ ! -e $work/run ]] || fail '-h with a name reached docker run'
 RUN_STATUS=23 copy appdata backup && fail 'a failed docker run did not fail'
 
 echo "docker-volume-copy: all checks passed"

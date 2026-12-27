@@ -19,7 +19,7 @@ A list can come from stdin: ${0##*/} --exclude-from=- appdata backup <list
 EOF
 }
 
-if [[ $* == -h || ${1:-} == --help ]]; then
+if [[ ${1:-} == --help || (${1:-} == -h && $# -lt 3) ]]; then
 	print_help
 	exit 0
 fi
@@ -37,9 +37,10 @@ destination="${*: -1}"
 run=(docker run --rm --read-only)
 dry_run=false
 for option in "${options[@]}"; do
-	if [[ ${option} =~ ^(--dry-run|--list-only|-[a-zA-Z0-9]*n[a-zA-Z0-9]*)$ ]]; then
+	if [[ ${option} =~ ^(--dry-run$|--list-only$|-[a-zA-Z0-9]*n) ]]; then
 		dry_run=true
-	elif [[ ${option} =~ (^|=|\ )(-|/dev/stdin)$ ]]; then
+	fi
+	if [[ ${option} =~ (^|=|_|\ )(-|/dev/stdin|/dev/fd/0|/proc/self/fd/0)$ ]]; then
 		run+=(-i)
 	fi
 done
