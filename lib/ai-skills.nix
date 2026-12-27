@@ -18,5 +18,6 @@ emilSkills
   frontend-design = "${inputs.claude-plugins-src}/plugins/frontend-design/skills/frontend-design";
   progress-party = ../dotfiles/skills/progress-party;
   redesign = ../dotfiles/skills/redesign;
+  rendered-overview = ../dotfiles/skills/rendered-overview;
   unslop = "${inputs.cursor-plugins-src}/pstack/skills/unslop";
 }
