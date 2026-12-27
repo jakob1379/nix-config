@@ -37,7 +37,7 @@ destination="${*: -1}"
 run=(docker run --rm --read-only)
 dry_run=false
 for option in "${options[@]}"; do
-	if [[ ${option} =~ ^(--dry-run$|--list-only$|-[a-zA-Z0-9]*n) ]]; then
+	if [[ ${option} =~ ^(--dry-run$|--list-only$|-[0-9a-dg-zAC-LN-SU-Z]*n) ]]; then
 		dry_run=true
 	fi
 	if [[ ${option} =~ (^|=|_|\ )(-|/dev/stdin|/dev/fd/0|/proc/self/fd/0)$ ]]; then

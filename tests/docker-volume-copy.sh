@@ -87,6 +87,12 @@ for list in --exclude-from=- --files-from=/dev/stdin --exclude-from=/dev/fd/0 --
 	STDIN=1 runs "$list" \
 		type=volume,src=appdata type=volume,src=backup "$list" -- "$list" appdata backup
 done
+for value in '-finclude *.bin' -Tincoming '-f- bin'; do
+	runs "$value into a missing volume" \
+		type=volume,src=appdata type=volume,src=backup "$value" -- "$value" appdata backup
+done
+runs 'a filter with an n in it' \
+	type=volume,src=appdata type=volume,src=backup --filter '- *.bin' -- --filter '- *.bin' appdata backup
 STDIN=1 runs '--exclude-from -' \
 	type=volume,src=appdata type=volume,src=backup --exclude-from - -- --exclude-from - appdata backup
 for dry_run in -n -avn -nB1.5K '-nf- cache dir' --dry-run --list-only; do
