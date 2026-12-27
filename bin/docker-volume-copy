@@ -13,15 +13,18 @@ Examples:
   ${0##*/} appdata backup               Copy new and changed files
   ${0##*/} -nv --delete appdata backup  Show what an exact copy would change
   ${0##*/} appdata ./backup             Copy a volume to a folder
+
+rsync runs in a container, so its options can't use this machine's files.
+A list can come from stdin: ${0##*/} --exclude-from=- appdata backup <list
 EOF
 }
 
-if [[ ${1:-} == -h || ${1:-} == --help ]]; then
+if [[ $* == -h || ${1:-} == --help ]]; then
 	print_help
 	exit 0
 fi
 
-if (($# < 2)); then
+if (($# < 2)) || [[ $# -gt 2 && $1 != -* ]]; then
 	print_help >&2
 	exit 1
 fi
@@ -29,24 +32,34 @@ fi
 options=("${@:1:$#-2}")
 source="${*: -2:1}"
 destination="${*: -1}"
+: "${destination:?is empty}"
+
+run=(docker run --rm --read-only)
+dry_run=false
+for option in "${options[@]}"; do
+	if [[ ${option} =~ ^(--dry-run|--list-only|-[a-zA-Z0-9]*n[a-zA-Z0-9]*)$ ]]; then
+		dry_run=true
+	elif [[ ${option} =~ (^|=|\ )(-|/dev/stdin)$ ]]; then
+		run+=(-i)
+	fi
+done
 
 if [[ ${source} == */* ]]; then
-	from="type=bind,src=$(realpath -e -- "${source}")"
+	from="type=bind,src=$(realpath -e -- "${source}/")"
 else
 	docker volume inspect "${source}" >/dev/null
 	from="type=volume,src=${source}"
 fi
 
 if [[ ${destination} == */* ]]; then
-	to="type=bind,src=$(realpath -e -- "${destination}")"
-elif [[ " ${options[*]} " =~ \ (--dry-run|-[a-zA-Z]*n[a-zA-Z]*)\  ]] &&
-	! docker volume inspect "${destination}" >/dev/null 2>&1; then
-	to="type=volume"
+	to="type=bind,src=$(realpath -e -- "${destination}/")"
+elif ${dry_run} && ! docker volume inspect "${destination}" >/dev/null 2>&1; then
+	to="type=volume,readonly"
 else
-	to="type=volume,src=${destination:?is empty}"
+	to="type=volume,src=${destination}"
 fi
 
-docker run --rm \
+"${run[@]}" \
 	--mount "type=bind,src=/nix/store,dst=/nix/store,readonly" \
 	--mount "${from},dst=/from,readonly" \
 	--mount "${to},dst=/to" \

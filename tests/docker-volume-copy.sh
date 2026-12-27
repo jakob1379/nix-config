@@ -5,6 +5,7 @@ script=$(realpath "${1:-$(dirname "$0")/../bin/docker-volume-copy}")
 work=$(realpath "$(mktemp -d)")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/volumes/appdata" "$work/folder"
+touch "$work/file"
 
 stub() {
 	printf '#!%s\n%s\n' "$BASH" "$2" >"$work/bin/$1"
@@ -13,7 +14,7 @@ stub() {
 # shellcheck disable=SC2016
 stub docker 'case "$1 $2" in
 	"volume inspect") [[ -n $3 && -d $VOLUMES/$3 ]] || { echo "no such volume: $3" >&2; exit 1; } ;;
-	run\ *) printf "%s\n" "$@" >"$RUN_LOG" ;;
+	run\ *) printf "%s\n" "$@" >"$RUN_LOG"; exit "${RUN_STATUS:-0}" ;;
 	*) exit 1 ;;
 esac'
 stub rsync 'exit 1'
@@ -41,17 +42,17 @@ refuses() {
 	[[ ! -e $work/run ]] || fail "$name reached docker run"
 }
 
-# usage: runs <name> <source mount> <destination mount> <rsync options>... -- <arguments>...
 runs() {
-	local name=$1 from=$2 to=$3 options=() want
+	local name=$1 from=$2 to=$3 options=() want flags=(--rm --read-only)
 	shift 3
 	while [[ $1 != -- ]]; do
 		options+=("$1")
 		shift
 	done
 	shift
+	[[ -z ${STDIN:-} ]] || flags+=(-i)
 	copy "$@" || fail "$name exited with an error"
-	want=$(printf '%s\n' run --rm \
+	want=$(printf '%s\n' run "${flags[@]}" \
 		--mount type=bind,src=/nix/store,dst=/nix/store,readonly \
 		--mount "$from,dst=/from,readonly" \
 		--mount "$to,dst=/to" \
@@ -63,7 +64,10 @@ refuses 'a missing source volume' apdata backup
 refuses 'a missing source folder' ./missing backup
 refuses 'a missing destination folder' appdata ./missing
 refuses 'an empty destination' appdata ''
+refuses 'an empty destination in a dry run' -n appdata ''
+refuses 'a file as the source' ./file backup
 refuses 'a single argument' appdata
+refuses 'a third name' appdata appdata backup
 
 runs 'a volume to a new volume' \
 	type=volume,src=appdata type=volume,src=backup -- appdata backup
@@ -73,13 +77,23 @@ runs 'a folder to a volume' \
 	"type=bind,src=$work/folder" type=volume,src=backup -- folder/ backup
 runs 'rsync options' \
 	type=volume,src=appdata type=volume,src=backup \
-	-v --delete --exclude 'cache dir' -- -v --delete --exclude 'cache dir' appdata backup
-for dry_run in -n -avn --dry-run; do
+	-v --delete --inplace --exclude 'old -new dir' -- \
+	-v --delete --inplace --exclude 'old -new dir' appdata backup
+runs '-h with other options' \
+	type=volume,src=appdata type=volume,src=backup -h -v -- -h -v appdata backup
+for list in --exclude-from=- --files-from=/dev/stdin '-f. -'; do
+	STDIN=1 runs "$list" \
+		type=volume,src=appdata type=volume,src=backup "$list" -- "$list" appdata backup
+done
+STDIN=1 runs '--exclude-from -' \
+	type=volume,src=appdata type=volume,src=backup --exclude-from - -- --exclude-from - appdata backup
+for dry_run in -n -avn -nB1024 --dry-run --list-only; do
 	runs "$dry_run into a missing volume" \
-		type=volume,src=appdata type=volume "$dry_run" -- "$dry_run" appdata backup
+		type=volume,src=appdata type=volume,readonly "$dry_run" -- "$dry_run" appdata backup
 done
 mkdir "$work/volumes/backup"
 runs 'a dry run into an existing volume' \
 	type=volume,src=appdata type=volume,src=backup -n -- -n appdata backup
+RUN_STATUS=23 copy appdata backup && fail 'a failed docker run did not fail'
 
 echo "docker-volume-copy: all checks passed"
