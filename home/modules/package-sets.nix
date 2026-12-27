@@ -34,6 +34,31 @@ let
       })
     else
       lib.warn "wifi-qr src hash fixed upstream: remove wifi-qr override in home/modules/package-sets.nix" pkgs.wifi-qr;
+  # the wheel is named isd-tui, so the nixpkgs metadata check rejects pname isd
+  isd =
+    if pkgs.isd.pname == "isd" && !(pkgs.isd ? dontCheckPythonMetadata) then
+      pkgs.isd.overrideAttrs { dontCheckPythonMetadata = true; }
+    else
+      lib.warn "isd metadata check fixed upstream: remove isd override in home/modules/package-sets.nix" pkgs.isd;
+  # gnustep-base fails to configure with Clang 23; patches from NixOS/nixpkgs#607236
+  unar =
+    if lib.length pkgs.gnustep-base.patches == 4 then
+      pkgs.unar.override {
+        gnustep-base = pkgs.gnustep-base.overrideAttrs (old: {
+          patches = old.patches ++ [
+            (pkgs.fetchpatch {
+              url = "https://github.com/gnustep/libs-base/commit/bace6f54fd5fb882cb3adc79c87cc82d5c6d9c70.patch";
+              hash = "sha256-+dYOpMulyB2A4O2yILrE0EhrerEmhmN1jY4xwgdxcYo=";
+            })
+            (pkgs.fetchpatch {
+              url = "https://github.com/gnustep/libs-base/commit/4a61eee44f537e5f83f68d447c29a6e5b6e40fdc.patch";
+              hash = "sha256-f3v4JxHnUnIoyfecXx4B051OKyWXLLpHrUZbP9N4WYI=";
+            })
+          ];
+        });
+      }
+    else
+      lib.warn "gnustep-base patches changed upstream: remove unar override in home/modules/package-sets.nix" pkgs.unar;
 in
 {
   core =
