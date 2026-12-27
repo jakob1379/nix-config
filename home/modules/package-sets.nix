@@ -213,7 +213,9 @@ in
     (pkgs.writeShellApplication {
       name = "docker-volume-copy";
       runtimeInputs = [
+        pkgs.coreutils
         pkgs.docker
+        pkgs.rsync
       ];
       text = builtins.readFile ../../bin/docker-volume-copy;
     })
