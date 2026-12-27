@@ -104,11 +104,11 @@
     "converge-review-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1797506765,
-        "narHash": "sha256-gSkX3TNqn0YZ6f5k87PA+KkErDWq1LbKRe4oN9ijL5U=",
+        "lastModified": 1798355087,
+        "narHash": "sha256-3lgC1Iv4OZYpgpJXuPDFWPzIlMLI2IIbBiod3uFM5vc=",
         "owner": "jakob1379",
         "repo": "converge-review",
-        "rev": "a46b43f00bf8226d4fa03944633ea4e1cb440d55",
+        "rev": "5ffe3046374ea9afd7775db7ac20a23e3cb7a362",
         "type": "github"
       },
       "original": {
