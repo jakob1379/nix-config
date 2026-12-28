@@ -128,6 +128,9 @@ environment {
 workspace "1"
 workspace "2"
 
+// Noctalia writes this palette. Keep it above layout: what layout sets wins.
+include optional=true "noctalia.kdl"
+
 layout {
     // Set gaps around windows in logical pixels.
     gaps 5
@@ -215,11 +218,7 @@ layout {
         // The settings are the same as for the focus ring.
         // If you enable the border, you probably want to disable the focus ring.
         width 2
-        active-color "#ffc87f"
         inactive-color "#00000000"
-
-        // Color of the border around windows that request your attention.
-        urgent-color "#9b0000"
 
         // Gradients can use a few different interpolation color spaces.
         // For example, this is a pastel rainbow gradient via in="oklch longer hue".
