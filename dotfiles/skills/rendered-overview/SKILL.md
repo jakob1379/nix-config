@@ -100,7 +100,8 @@ End the turn there. The next item waits for the answer.
   right, say so, revise, and ask again.
 - **No**: do what the user wants instead, or record the rejection at the source.
 
-Then take the next item from step 2.
+Once this item is decided and settled, take the next one from step 2. Until
+then, stay on this one.
 
 The queue ends when every item has a decision that is visible at its source.
 Close with a table of every item by title, its decision, and anything still
