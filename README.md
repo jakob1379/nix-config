@@ -5,6 +5,7 @@
   - [Quick start](#quick-start)
   - [Layout](#layout)
   - [Main outputs](#main-outputs)
+  - [Google Drive backup](#google-drive-backup)
   - [TPM disk unlock](#tpm-disk-unlock)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -70,6 +71,21 @@ nix flake show
 
 - `devShells.default` — development environment with hooks
 - `formatter` / `checks` — formatting and validation
+
+## Google Drive backup
+
+`jsg@amd` backs up `~/` to `gdrive-private:backups/amd` every hour with restic
+(`home/systems/amd.nix`). The repository password is in the keyring, so
+KeePassXC must be unlocked. On a new machine, enter the existing password first:
+
+```bash
+keyring set restic gdrive-private
+restic-gdrive-private snapshots
+restic-gdrive-private restore latest --target ~/restored
+```
+
+Keep a copy of the password off this machine: without it the backup cannot be
+read.
 
 ## TPM disk unlock
 

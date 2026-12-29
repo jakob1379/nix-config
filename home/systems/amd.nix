@@ -58,6 +58,104 @@ in
     ]
   );
 
+  services.restic = {
+    enable = true;
+    backups =
+      let
+        home = config.home.homeDirectory;
+        repo = {
+          repository = "rclone:gdrive-private:backups/amd";
+          passwordCommand = "${lib.getExe pkgs.python3Packages.keyring} get restic gdrive-private";
+          extraOptions = [ "rclone.program=${lib.getExe pkgs.rclone}" ];
+        };
+      in
+      {
+        gdrive-private = repo // {
+          initialize = true;
+          paths = [ home ];
+
+          extraBackupArgs = [
+            "--one-file-system"
+            "--exclude-caches"
+            "--exclude-if-present=pyvenv.cfg"
+            "--retry-lock=30m"
+          ];
+
+          exclude = [
+            "${home}/dropbox-private"
+            "${home}/gdrive-private"
+            "${home}/gphotos-private"
+            "${home}/mega-private"
+            "${home}/onedrive-*"
+
+            "${home}/.android"
+            "${home}/.bun/install/cache"
+            "${home}/.cargo/registry"
+            "${home}/.config/**/Cache"
+            "${home}/.config/**/CacheStorage"
+            "${home}/.config/**/Code Cache"
+            "${home}/.config/**/GPUCache"
+            "${home}/.docker"
+            "${home}/.gradle/caches"
+            "${home}/.gradle/wrapper"
+            "${home}/.local/share/Steam"
+            "${home}/.local/share/Trash"
+            "${home}/.local/share/baloo"
+            "${home}/.local/share/containers"
+            "${home}/.local/share/pnpm/store"
+            "${home}/.local/share/uv"
+            "${home}/.npm/_cacache"
+            "${home}/.npm/_npx"
+            "${home}/.pub-cache"
+            "${home}/.rustup/toolchains"
+            "${home}/.texlive*"
+            "${home}/.var/app/*/cache"
+            "${home}/go/pkg"
+
+            ".cache"
+            ".direnv"
+            ".dspy_cache"
+            ".terraform"
+            ".uv-cache"
+            ".venv"
+            "__pycache__"
+            "node_modules"
+          ];
+
+          timerConfig = {
+            OnCalendar = "hourly";
+            RandomizedDelaySec = "5m";
+          };
+        };
+
+        gdrive-private-maintenance = repo // {
+          createWrapper = false;
+
+          pruneOpts = [
+            "--retry-lock=2h"
+            "--keep-hourly 48"
+            "--keep-daily 14"
+            "--keep-weekly 8"
+            "--keep-monthly 12"
+            "--keep-yearly 3"
+          ];
+
+          checkOpts = [
+            "--retry-lock=2h"
+            "--with-cache"
+          ];
+
+          timerConfig = {
+            OnCalendar = "Sun *-*-* 12:30:00";
+            RandomizedDelaySec = "15m";
+            Persistent = true;
+          };
+        };
+      };
+  };
+
+  systemd.user.services.restic-backups-gdrive-private.Service.SuccessExitStatus = 3;
+
   # Hermes stages plugins by copy+rename, which fails on read-only store dirs, and rewrites config.yaml itself;
   # so install a writable plugin copy and enforce the Docker sandbox for tool calls instead of owning either file
   home.activation.hermes = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
