@@ -141,6 +141,8 @@ in
         gdrive-private-maintenance = repo // {
           createWrapper = false;
 
+          backupPrepareCommand = "until ${repo.passwordCommand} >/dev/null; do sleep 600; done";
+
           pruneOpts = [
             "--retry-lock=2h"
             "--keep-hourly 48"
@@ -164,19 +166,7 @@ in
       };
   };
 
-  systemd.user.services = {
-    restic-backups-gdrive-private.Service.SuccessExitStatus = 3;
-    restic-backups-gdrive-private-maintenance = {
-      Unit = {
-        StartLimitIntervalSec = "1d";
-        StartLimitBurst = 12;
-      };
-      Service = {
-        Restart = "on-failure";
-        RestartSec = "1h";
-      };
-    };
-  };
+  systemd.user.services.restic-backups-gdrive-private.Service.SuccessExitStatus = 3;
 
   # Hermes stages plugins by copy+rename, which fails on read-only store dirs, and rewrites config.yaml itself;
   # so install a writable plugin copy and enforce the Docker sandbox for tool calls instead of owning either file
