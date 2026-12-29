@@ -67,6 +67,7 @@ in
           repository = "rclone:gdrive-private:backups/amd";
           passwordCommand = "${lib.getExe pkgs.python3Packages.keyring} get restic gdrive-private";
           extraOptions = [ "rclone.program=${lib.getExe pkgs.rclone}" ];
+          rcloneOptions.drive-use-trash = false;
         };
       in
       {
@@ -77,7 +78,6 @@ in
           extraBackupArgs = [
             "--one-file-system"
             "--exclude-caches"
-            "--exclude-if-present=pyvenv.cfg"
             "--retry-lock=30m"
           ];
 
@@ -88,25 +88,34 @@ in
             "${home}/mega-private"
             "${home}/onedrive-*"
 
-            "${home}/.android"
+            "${home}/.agent-browser/browsers"
+            "${home}/.android*/avd"
+            "${home}/.android*/cache"
             "${home}/.bun/install/cache"
+            "${home}/.cargo/git"
             "${home}/.cargo/registry"
             "${home}/.config/**/Cache"
             "${home}/.config/**/CacheStorage"
+            "${home}/.config/**/CachedData"
             "${home}/.config/**/Code Cache"
             "${home}/.config/**/GPUCache"
-            "${home}/.docker"
+            "${home}/.config/**/component_crx_cache"
+            "${home}/.docker/buildx"
             "${home}/.gradle/caches"
             "${home}/.gradle/wrapper"
+            "${home}/.local/share/NuGet/http-cache"
             "${home}/.local/share/Steam"
             "${home}/.local/share/Trash"
             "${home}/.local/share/baloo"
-            "${home}/.local/share/containers"
+            "${home}/.local/share/containers/storage/overlay*"
             "${home}/.local/share/pnpm/store"
             "${home}/.local/share/uv"
             "${home}/.npm/_cacache"
             "${home}/.npm/_npx"
+            "${home}/.nuget/packages"
             "${home}/.pub-cache"
+            "${home}/.rustup/downloads"
+            "${home}/.rustup/tmp"
             "${home}/.rustup/toolchains"
             "${home}/.texlive*"
             "${home}/.var/app/*/cache"
@@ -119,6 +128,7 @@ in
             ".uv-cache"
             ".venv"
             "__pycache__"
+            "lib/python*/site-packages"
             "node_modules"
           ];
 
@@ -154,7 +164,19 @@ in
       };
   };
 
-  systemd.user.services.restic-backups-gdrive-private.Service.SuccessExitStatus = 3;
+  systemd.user.services = {
+    restic-backups-gdrive-private.Service.SuccessExitStatus = 3;
+    restic-backups-gdrive-private-maintenance = {
+      Unit = {
+        StartLimitIntervalSec = "1d";
+        StartLimitBurst = 12;
+      };
+      Service = {
+        Restart = "on-failure";
+        RestartSec = "1h";
+      };
+    };
+  };
 
   # Hermes stages plugins by copy+rename, which fails on read-only store dirs, and rewrites config.yaml itself;
   # so install a writable plugin copy and enforce the Docker sandbox for tool calls instead of owning either file

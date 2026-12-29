@@ -21,20 +21,29 @@ pkgs.runCommand "restic-home-excludes-test"
     drop() { install -D /dev/null "$root/$1"; }
 
     keep .ssh/id_ed25519
+    keep .android/debug.keystore
     keep .config/app/settings.json
+    keep .docker/config.json
     keep .gradle/gradle.properties
     keep .local/share/app/data.db
+    keep .local/share/containers/storage/volumes/app/_data/app.db
     keep Documents/project/.env
     keep Documents/project/.git/config
     keep Documents/project/src/Cache/Store.cs
-    keep Documents/project/tool-env/pyvenv.cfg
+    keep Documents/venv-in-place/pyvenv.cfg
+    keep Documents/venv-in-place/src/main.py
 
+    drop .android-studio-nix/avd/phone.avd/userdata.img
+    drop .android/avd/phone.avd/userdata.img
     drop .cache/app/blob
     drop .config/app/Cache/blob
     drop ".config/app/Partitions/one/Code Cache/blob"
+    drop .config/chromium/component_crx_cache/blob
     drop .local/share/Trash/files/old
     drop .local/share/containers/storage/overlay/blob
     drop .npm/_cacache/blob
+    drop .nuget/packages/lib/lib.dll
+    drop .rustup/tmp/blob
     drop dropbox-private/stale
     drop gdrive-private/stale
     drop onedrive-seeq/stale
@@ -43,7 +52,7 @@ pkgs.runCommand "restic-home-excludes-test"
     drop Documents/project/node_modules/pkg/index.js
     drop Documents/project/pkg/__pycache__/a.pyc
     drop Documents/project/target/debug/app
-    drop Documents/project/tool-env/bin/python
+    drop Documents/venv-in-place/lib/python3.14/site-packages/lib.py
     echo "Signature: 8a477f597d28d172789f06886806bc55" > "$root/Documents/project/target/CACHEDIR.TAG"
     echo "$root/Documents/project/target/CACHEDIR.TAG" >> expected
 

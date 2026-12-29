@@ -76,16 +76,19 @@ nix flake show
 
 `jsg@amd` backs up `~/` to `gdrive-private:backups/amd` every hour with restic
 (`home/systems/amd.nix`). The repository password is in the keyring, so
-KeePassXC must be unlocked. On a new machine, enter the existing password first:
+KeePassXC must be unlocked. Keep a copy of the password off this machine:
+without it the backup cannot be read.
+
+To restore on a new machine, create the `gdrive-private` remote and enter the
+existing password. Then restore by snapshot ID, because `latest` can already be
+a backup of the new, empty home:
 
 ```bash
+rclone config
 keyring set restic gdrive-private
 restic-gdrive-private snapshots
-restic-gdrive-private restore latest --target ~/restored
+restic-gdrive-private restore <snapshot-id> --target ~/restored
 ```
-
-Keep a copy of the password off this machine: without it the backup cannot be
-read.
 
 ## TPM disk unlock
 
