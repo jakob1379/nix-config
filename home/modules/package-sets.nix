@@ -26,12 +26,6 @@ let
       upstream.overrideAttrs { buildInputs = [ pkgs.sqlite ]; }
     else
       lib.warn "ai-usagebar sets buildInputs upstream: remove ai-usagebar override in home/modules/package-sets.nix" upstream;
-  # the wheel is named isd-tui, so the nixpkgs metadata check rejects pname isd
-  isd =
-    if pkgs.isd.pname == "isd" && !(pkgs.isd.dontCheckPythonMetadata or false) then
-      pkgs.isd.overrideAttrs { dontCheckPythonMetadata = true; }
-    else
-      lib.warn "isd metadata check fixed upstream: remove isd override in home/modules/package-sets.nix" pkgs.isd;
 in
 {
   core =
