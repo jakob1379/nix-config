@@ -65,7 +65,7 @@ in
         home = config.home.homeDirectory;
         repo = {
           repository = "rclone:gdrive-private:backups/amd";
-          passwordCommand = "${lib.getExe pkgs.python3Packages.keyring} get restic gdrive-private";
+          passwordCommand = "${lib.getExe' pkgs.coreutils "timeout"} 5m ${lib.getExe pkgs.python3Packages.keyring} get restic gdrive-private";
           extraOptions = [ "rclone.program=${lib.getExe pkgs.rclone}" ];
           rcloneOptions.drive-use-trash = false;
         };
@@ -74,8 +74,6 @@ in
         gdrive-private = repo // {
           initialize = true;
           paths = [ home ];
-
-          backupPrepareCommand = "timeout 5m ${repo.passwordCommand} >/dev/null";
 
           extraBackupArgs = [
             "--one-file-system"
