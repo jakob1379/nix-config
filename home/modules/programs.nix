@@ -898,7 +898,6 @@ in
         ec = ''f(){ if [ -n "''${DISPLAY:-}''${WAYLAND_DISPLAY:-}" ]; then emacsclient --no-wait --reuse-frame "$@"; else emacsclient -nw "$@"; fi; }; f'';
         grep = "grep --color=auto";
         noctalia-reload = "noctalia msg config-reload";
-        noctalia-restart = "pkill -x noctalia || true; noctalia --daemon";
         onefetch = "onefetch -E --nerd-fonts --no-color-palette";
         open = "xdg-open";
         plasma-restart = "systemctl restart --user plasma-plasmashell";
