@@ -75,6 +75,8 @@ in
           initialize = true;
           paths = [ home ];
 
+          backupPrepareCommand = "timeout 5m ${repo.passwordCommand} >/dev/null";
+
           extraBackupArgs = [
             "--one-file-system"
             "--exclude-caches"
@@ -166,7 +168,21 @@ in
       };
   };
 
-  systemd.user.services.restic-backups-gdrive-private.Service.SuccessExitStatus = 3;
+  systemd.user.services = {
+    restic-backups-gdrive-private = {
+      Unit.OnFailure = "restic-backup-failed@%N.service";
+      Service.SuccessExitStatus = 3;
+    };
+    restic-backups-gdrive-private-maintenance.Unit.OnFailure = "restic-backup-failed@%N.service";
+
+    "restic-backup-failed@" = {
+      Unit.Description = "Notify that %i failed";
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${lib.getExe pkgs.libnotify} --urgency=critical --app-name=restic \"Google Drive backup failed\" \"Is KeePassXC unlocked? Details: journalctl --user -u %i\"";
+      };
+    };
+  };
 
   # Hermes stages plugins by copy+rename, which fails on read-only store dirs, and rewrites config.yaml itself;
   # so install a writable plugin copy and enforce the Docker sandbox for tool calls instead of owning either file
