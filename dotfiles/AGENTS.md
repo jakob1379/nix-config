@@ -110,3 +110,9 @@ nurl https://github.com/langchain-ai/openwiki v0.7.2
 ```
 
 Unknown ref: list tags first with `git ls-remote --tags <url>`.
+
+## Showing diffs
+
+Show code and text diffs with `difft`. Default to side-by-side
+(`--display side-by-side`); use inline (`--display inline`) only when the change
+is one chunk replacing another.

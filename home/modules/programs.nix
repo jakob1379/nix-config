@@ -19,6 +19,18 @@ let
   aiSkills = import ../../lib/ai-skills.nix { inherit inputs lib; };
   mattpocockSkills =
     (lib.importJSON "${inputs.mattpocock-skills-src}/.claude-plugin/plugin.json").skills;
+  # tstack ships no plugin manifest; add one so it installs as a namespaced plugin like mattpocock-skills
+  tstack = pkgs.runCommand "tstack" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    cp -r ${inputs.tstack-src} $out
+    chmod -R u+w $out
+    cd $out
+    # Manual-only: attribution notes on comments only when explicitly asked for.
+    sed -i '/^description:/a disable-model-invocation: true' skills/leaving-pr-comments/SKILL.md
+    printf 'policy:\n  allow_implicit_invocation: false\n' >> skills/leaving-pr-comments/agents/openai.yaml
+    grep -q '^disable-model-invocation: true$' skills/leaving-pr-comments/SKILL.md
+    mkdir .claude-plugin
+    jq -n '{name: "tstack", skills: $ARGS.positional}' --args $(printf './%s\n' skills/*) > .claude-plugin/plugin.json
+  '';
 in
 {
   imports = [
@@ -84,11 +96,7 @@ in
               open-code-review = "${inputs.open-code-review-src}/plugins/open-code-review/claude-code";
               ponytail = inputs.ponytail-src;
               superpowers = inputs.superpowers-src;
-              tstack = pkgs.runCommand "tstack-claude-plugin" { } ''
-                mkdir -p $out/.claude-plugin
-                cp -r ${inputs.tstack-src}/skills $out/skills
-                echo '{"name":"tstack"}' > $out/.claude-plugin/plugin.json
-              '';
+              inherit tstack;
             }
           );
       };
@@ -130,7 +138,7 @@ in
                 flyline set-agent-mode \
                   --system-prompt "Be concise. Answer with a JSON array of at most 3 items with objects containing: command and description. Command will be a Bash command. " \
                   --trigger-prefix ': ' \
-                  --command '${lib.getExe pkgs.claude-code} --model claude-opus-5-5 --effort low --print'
+                  --command '${lib.getExe pkgs.claude-code} --model claude-opus-5-6 --effort low --print'
               ''}
               fi
             '')
@@ -177,10 +185,7 @@ in
                 input = "mattpocock-skills-src";
                 subdir = "skills";
               };
-              tstack = {
-                input = "tstack-src";
-                subdir = "skills";
-              };
+              tstack.path = "${tstack}/skills";
             };
           skills = {
             enable = lib.attrNames aiSkills;
@@ -260,12 +265,15 @@ in
               CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1";
             };
             autoMemoryEnabled = false;
-            model = "claude-opus-5-5";
+            model = "claude-opus-5-6";
             tui = "fullscreen";
             sandbox.enabled = true;
             agentPushNotifEnabled = true;
-            includeCoAuthoredBy = false;
-            attribution.sessionUrl = false;
+            attribution = {
+              commit = "";
+              pr = "";
+              sessionUrl = false;
+            };
             permissions.defaultMode = "auto";
             deniedMcpServers = map (serverUrl: { inherit serverUrl; }) [
               "https://mcp.atlassian.com/*"
@@ -277,6 +285,7 @@ in
               "https://app.pendo.io/mcp/*"
               "https://api.fireflies.ai/mcp"
               "https://mcp.similarweb.com/*"
+              "https://mcp.figma.com/*"
             ];
             statusLine = {
               type = "command";
@@ -640,6 +649,21 @@ in
               mode = "auto";
               source = "wallpaper";
               wallpaper_scheme = "muted";
+              templates = {
+                builtin_ids = [
+                  "gtk3"
+                  "gtk4"
+                  "kcolorscheme"
+                  "kitty"
+                  "niri"
+                  "qt"
+                ];
+                community_ids = [
+                  "vicinae"
+                  "yazi"
+                  "zen-browser"
+                ];
+              };
             };
 
             notification.enable_daemon = true;
@@ -799,9 +823,10 @@ in
                 run-shell '${tmuxScripts.hostColor}/bin/tmux-host-color'
                 setw -g automatic-rename on
                 setw -g automatic-rename-format "#(${tmuxScripts.windowLabel}/bin/tmux-window-label '#{pane_current_path}' '#{pane_current_command}')"
+                set -g @tmux-dotbar-bg default
                 set -g @tmux-dotbar-session-text " #H "
                 set -g status-left-length 80
-                set -g @tmux-dotbar-status-left '#[bg=#0B0E14]#{?client_prefix,#[fg=#95E6CB]#[bg=#95E6CB]#[fg=#0B0E14]#[bold]#{?#{@tmux-net-client-host},󰌘 #H,#H}#[nobold]#[bg=#0B0E14]#[fg=#95E6CB],#{?#{@tmux-net-client-host},#[fg=#{@host-color}]#[bold] 󰌘 #H #[nobold],#[fg=#565B66] #H }}#[bg=#0B0E14]#[fg=#565B66]'
+                set -g @tmux-dotbar-status-left '#[bg=default]#{?client_prefix,#[fg=#95E6CB]#[bg=#95E6CB]#[fg=#0B0E14]#[bold]#{?#{@tmux-net-client-host},󰌘 #H,#H}#[nobold]#[bg=default]#[fg=#95E6CB],#{?#{@tmux-net-client-host},#[fg=#{@host-color}]#[bold] 󰌘 #H #[nobold],#[fg=#565B66] #H }}#[bg=default]#[fg=#565B66]'
                 set -g @tmux-dotbar-window-status-format " #W "
                 set -g @tmux-dotbar-right true
                 set -g @tmux-dotbar-status-right-text " #(${tmuxScripts.netStatus}/bin/tmux-net-status) "
@@ -838,9 +863,9 @@ in
         yazi = {
           enable = true;
           shellWrapperName = "y";
-          theme.flavor = {
-            dark = "";
-            light = "";
+          theme.flavor = lib.mkIf gui {
+            dark = "noctalia";
+            light = "noctalia";
           };
         };
 
@@ -883,10 +908,12 @@ in
           substituters = [
             "https://cache.nixos.org/"
             "https://jakob1379.cachix.org"
+            "https://cache.numtide.com"
           ];
           trusted-public-keys = [
             "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
             "jakob1379.cachix.org-1:BGOTkTeW2DuuYzV6PJ1VlLwGNYRgPLHfKukS6XyxDm0="
+            "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
           ];
           max-jobs = 4;
           experimental-features = [
@@ -897,7 +924,7 @@ in
         gc = {
           automatic = true;
           dates = "weekly";
-          options = "--delete-older-than 2w";
+          options = "--delete-older-than 14d";
         };
       };
 

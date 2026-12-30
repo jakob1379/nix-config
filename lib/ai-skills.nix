@@ -1,4 +1,7 @@
-{ inputs, lib }:
+{
+  inputs,
+  lib,
+}:
 let
   # prototype is left out: mattpocock-skills ships a skill with the same name.
   emilSkills = lib.mapAttrs (name: _: "${inputs.emil-skill-src}/skills/${name}") (
@@ -15,5 +18,6 @@ emilSkills
   frontend-design = "${inputs.claude-plugins-src}/plugins/frontend-design/skills/frontend-design";
   progress-party = ../dotfiles/skills/progress-party;
   redesign = ../dotfiles/skills/redesign;
+  rendered-overview = ../dotfiles/skills/rendered-overview;
   unslop = "${inputs.cursor-plugins-src}/pstack/skills/unslop";
 }

@@ -38,19 +38,8 @@
       url = "github:HalFrgrd/flyline";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    hermes-agent = {
-      url = "github:NousResearch/hermes-agent/v2026.6.5";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    numtide-llm-agents = {
-      url = "github:numtide/llm-agents.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    # https://github.com/NixOS/nixpkgs/pull/589125 (t3code 0.1.8 -> 0.1.14)
-    nixpkgs-t3code = {
-      url = "github:iamanaws/nixpkgs/42f4ded801ecccc9875e776d4c8acdd92b6b73df";
-      flake = false;
-    };
+    # no nixpkgs follows: keeps store paths identical to cache.numtide.com
+    numtide-llm-agents.url = "github:numtide/llm-agents.nix";
     navi-cheats-src = {
       url = "github:denisidoro/cheats";
       flake = false;
@@ -107,10 +96,6 @@
       url = "github:youwen5/zen-browser-flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    solidcraft = {
-      url = "github:tangency-labs/solidcraft";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -160,12 +145,24 @@
                 bash ${./tests/nix-find.sh} ${./bin/nix-find}
                 touch $out
               '';
+          docker-volume-copy = pkgs.runCommand "docker-volume-copy-test" { } ''
+            bash ${./tests/docker-volume-copy.sh} ${./bin/docker-volume-copy}
+            touch $out
+          '';
         }
         // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           vm-install = import ./tests/install.nix {
             inherit pkgs;
             home = self.homeConfigurations."jsg@amd";
             installScript = ./install.sh;
+          };
+          server = import ./tests/server.nix {
+            inherit pkgs;
+            serverModule = ./nixos/hosts/vm/base.nix;
+          };
+          noctalia-hooks = import ./tests/noctalia-hooks.nix {
+            inherit pkgs;
+            home = self.homeConfigurations."jsg@amd";
           };
         }
       );
