@@ -81,13 +81,13 @@ state and a detail read from its source in this snapshot.
 ## 3. Render
 
 ```sh
-python3 <skill dir>/render.py <scratchpad>/party/state.json <scratchpad>/party/party.html
+python3 <skill dir>/render.py < <scratchpad>/party/state.json > <scratchpad>/party/party.html
 ```
 
-It prints a summary JSON with `pct`, `tier`, `headline` and `ascii`. Show the
-page with an inline-HTML render tool, passing the file's contents (T3 Code:
-`html_render`, `title` from state.json, height 720). With no such tool, print
-`ascii` in a code block.
+It prints a summary JSON on stderr with `pct`, `tier`, `headline` and `ascii`.
+Show the page with an inline-HTML render tool, passing the file's contents (T3
+Code: `html_render`, `title` from state.json, height 720). With no such tool,
+print `ascii` in a code block.
 
 Your reply text is one line: on the first render, `pct` and the four state
 counts from the summary; after that, the units whose state changed.

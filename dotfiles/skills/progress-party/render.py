@@ -1,15 +1,14 @@
-"""Render a progress-party page from a state file.
+"""Render a progress-party page from a state JSON on stdin.
 
-render.py <state.json> <out.html> [--pct N]   (--pct overrides progress, for previews)
+render.py < state.json > out.html [--pct N]   (--pct overrides progress, for previews)
 render.py --selftest
 
-Prints a summary JSON: pct, tier, headline, counts, ascii.
+Prints the page on stdout and a summary JSON on stderr: pct, tier, headline, counts, ascii.
 """
 
 import datetime as dt
 import html
 import json
-import pathlib
 import sys
 
 STATES = ("done", "running", "queued", "failed")
@@ -201,13 +200,13 @@ for(let b=0;b<cfg.bursts;b++){{const x=8+R()*84,y=8+R()*60,delay=-R()*1.6,col=c[
 def main():
     if sys.argv[1:] == ["--selftest"]:
         return selftest()
-    state = json.loads(pathlib.Path(sys.argv[1]).read_text())
+    state = json.load(sys.stdin)
     override = (
         int(sys.argv[sys.argv.index("--pct") + 1]) if "--pct" in sys.argv else None
     )
     summary = summarize(state, override)
-    pathlib.Path(sys.argv[2]).write_text(render(state, summary))
-    print(json.dumps(summary, ensure_ascii=False))
+    print(render(state, summary))
+    print(json.dumps(summary, ensure_ascii=False), file=sys.stderr)
 
 
 main()
