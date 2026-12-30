@@ -620,6 +620,13 @@ in
           };
         };
 
+        # The log is ~/.cache/noctalia/noctalia.log, not the journal. Only the log
+        # reports a bar widget that does not exist ("unknown widget"):
+        # `noctalia config validate` accepts it.
+        # ~/.local/state/noctalia/settings.toml overrides these settings.
+        # `noctalia config export merged` prints the result.
+        # Do not run `noctalia theme --builtin-config` in your real home: it writes
+        # every shipped template, not only builtin_ids.
         noctalia = lib.mkIf gui {
           enable = true;
           systemd.enable = false;
@@ -639,10 +646,13 @@ in
 
             wallpaper = {
               enabled = true;
-              directory = "${config.home.homeDirectory}/Pictures/Wallpapers";
+              directory = "${config.xdg.configHome}/variety/Downloaded";
               fill_mode = "crop";
               transition_on_startup = false;
-              automation.enabled = false;
+              automation = {
+                enabled = false;
+                recursive = true;
+              };
             };
 
             theme = {
@@ -734,6 +744,10 @@ in
               clock = {
                 type = "clock";
                 format = "{:%H:%M %d/%m/%y}";
+              };
+              input-volume = {
+                type = "volume";
+                device = "input";
               };
               sysmon-cpu = {
                 type = "sysmon";
@@ -891,7 +905,6 @@ in
         ec = ''f(){ if [ -n "''${DISPLAY:-}''${WAYLAND_DISPLAY:-}" ]; then emacsclient --no-wait --reuse-frame "$@"; else emacsclient -nw "$@"; fi; }; f'';
         grep = "grep --color=auto";
         noctalia-reload = "noctalia msg config-reload";
-        noctalia-restart = "pkill -x noctalia || true; noctalia --daemon";
         onefetch = "onefetch -E --nerd-fonts --no-color-palette";
         open = "xdg-open";
         plasma-restart = "systemctl restart --user plasma-plasmashell";
