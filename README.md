@@ -5,6 +5,7 @@
   - [Quick start](#quick-start)
   - [Layout](#layout)
   - [Main outputs](#main-outputs)
+  - [Google Drive backup](#google-drive-backup)
   - [TPM disk unlock](#tpm-disk-unlock)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -71,6 +72,26 @@ nix flake show
 
 - `devShells.default` — development environment with hooks
 - `formatter` / `checks` — formatting and validation
+
+## Google Drive backup
+
+`jsg@amd` backs up `~/` to `gdrive-private:backups/amd` every hour with restic
+(`home/systems/amd.nix`). `/etc` and `/var/lib` are not backed up. The
+repository password is in the keyring, so KeePassXC must be unlocked. If the
+hourly job cannot get the password within 5 minutes, or either backup job fails,
+you get a desktop notification. Keep a copy of the password off this machine:
+without it the backup cannot be read.
+
+To restore on a new machine, create the `gdrive-private` remote and enter the
+existing password. Then restore by snapshot ID, because `latest` can already be
+a backup of the new, empty home:
+
+```bash
+rclone config
+keyring set restic gdrive-private
+restic-gdrive-private snapshots
+restic-gdrive-private restore <snapshot-id> --target ~/restored
+```
 
 ## TPM disk unlock
 
