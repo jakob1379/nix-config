@@ -639,10 +639,13 @@ in
 
             wallpaper = {
               enabled = true;
-              directory = "${config.home.homeDirectory}/Pictures/Wallpapers";
+              directory = "${config.xdg.configHome}/variety/Downloaded";
               fill_mode = "crop";
               transition_on_startup = false;
-              automation.enabled = false;
+              automation = {
+                enabled = false;
+                recursive = true;
+              };
             };
 
             theme = {
@@ -734,6 +737,10 @@ in
               clock = {
                 type = "clock";
                 format = "{:%H:%M %d/%m/%y}";
+              };
+              input-volume = {
+                type = "volume";
+                device = "input";
               };
               sysmon-cpu = {
                 type = "sysmon";
