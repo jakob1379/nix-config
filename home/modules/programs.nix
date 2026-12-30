@@ -642,7 +642,10 @@ in
               directory = "${config.xdg.configHome}/variety/Downloaded";
               fill_mode = "crop";
               transition_on_startup = false;
-              automation.enabled = false;
+              automation = {
+                enabled = false;
+                recursive = true;
+              };
             };
 
             theme = {
