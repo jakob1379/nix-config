@@ -1571,12 +1571,12 @@ sel(H0.startsWith('tab-')&&document.getElementById(H0)?H0.slice(4):items[0].data
 addEventListener('resize',()=>moveInk(topOf(current)));
 
 document.querySelectorAll('table.sortable').forEach(t=>{
-  const ths=[...t.tHead.rows[0].cells];
-  ths.forEach((th,ci)=>{
+  const headers=[...t.tHead.rows[0].cells];
+  headers.forEach((th,ci)=>{
     const b=th.querySelector('.sortbtn');if(!b)return;
     b.addEventListener('click',()=>{
       const dir=th.getAttribute('aria-sort')==='ascending'?'descending':'ascending';
-      ths.forEach(x=>{if(x.hasAttribute('aria-sort'))x.setAttribute('aria-sort','none')});
+      headers.forEach(x=>{if(x.hasAttribute('aria-sort'))x.setAttribute('aria-sort','none')});
       th.setAttribute('aria-sort',dir);
       const body=t.tBodies[0],rows=[...body.rows],num=th.dataset.type==='num';
       rows.forEach((r,i)=>{r._i=i});
