@@ -75,10 +75,11 @@ nix flake show
 ## Google Drive backup
 
 `jsg@amd` backs up `~/` to `gdrive-private:backups/amd` every hour with restic
-(`home/systems/amd.nix`). The repository password is in the keyring, so
-KeePassXC must be unlocked. If the hourly job cannot get the password within 5
-minutes, or either backup job fails, you get a desktop notification. Keep a copy
-of the password off this machine: without it the backup cannot be read.
+(`home/systems/amd.nix`). `/etc` and `/var/lib` are not backed up. The
+repository password is in the keyring, so KeePassXC must be unlocked. If the
+hourly job cannot get the password within 5 minutes, or either backup job fails,
+you get a desktop notification. Keep a copy of the password off this machine:
+without it the backup cannot be read.
 
 To restore on a new machine, create the `gdrive-private` remote and enter the
 existing password. Then restore by snapshot ID, because `latest` can already be
