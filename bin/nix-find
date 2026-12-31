@@ -243,8 +243,8 @@ nix_find_build() {
 		trap - INT TERM HUP
 		return 1
 	}
-	if ! locked=$(cd "$root" && timeout -k 10 120 nix flake metadata --json --no-write-lock-file . 2>"$tmp/eval/inputs.err" |
-		jq -er 'select(.locked.narHash) | "path:\(.path)?narHash=\(.locked.narHash)" + if .locked.dir then "&dir=\(.locked.dir | @uri)" else "" end') ||
+	if ! locked=$(cd "$root" && timeout -k 10 120 nix flake prefetch --flake-registry '' --json . 2>"$tmp/eval/inputs.err" |
+		jq -er '"path:\(.storePath)?narHash=\(.hash)" + if .locked.dir then "&dir=\(.locked.dir | @uri)" else "" end') ||
 		! system=$(nix config show system 2>>"$tmp/eval/inputs.err") ||
 		! names=$(nix_find_eval inputs "$locked" "$system" "" --raw 2>"$tmp/eval/inputs.err"); then
 		nix_find_warn "cannot evaluate $root" "$tmp/eval/inputs.err"

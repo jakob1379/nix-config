@@ -50,7 +50,7 @@ if [[ -n ${SLOW_PLAN:-} && $* == *"kind = \"plan\""* ]]; then
 	exec sleep 30
 fi
 case "$*" in
-	"flake metadata"*) echo "{\"path\": \"/nix/store/stub-source\", \"locked\": {\"narHash\": \"sha256-stub\"}}" ;;
+	"flake prefetch"*) echo "{\"storePath\": \"/nix/store/stub-source\", \"hash\": \"sha256-stub\", \"locked\": {}}" ;;
 	"config show system") echo x86_64-linux ;;
 	*"kind = \"inputs\""*) printf "foo\nskipped\nifd\n../../evil\n" ;;
 	*"kind = \"plan\""*"input = \"foo\""* | *"kind = \"plan\""*evil*) echo "github:o/foo/abc packages nixos.ok host.h ../../evil" ;;
@@ -115,16 +115,16 @@ if [[ -n $(find "$work" -name 'evil*' -print -quit) ]]; then
 	exit 1
 fi
 mkdir -p "$work/flake/gitproject/.git"
-before=$(grep -c 'flake metadata' "$work/nix.log")
+before=$(grep -c 'flake prefetch' "$work/nix.log")
 (cd "$work/flake/gitproject" && SELECTION=x PATH=$work/bin:$PATH XDG_CACHE_HOME=$work/gitcache XDG_CONFIG_HOME=$work/config \
 	SEEN_CONFIG=$work/seen-config NIX_LOG=$work/nix.log "$BASH" -euo pipefail "$script" >/dev/null 2>&1)
-[[ $(grep -c 'flake metadata' "$work/nix.log") == "$before" ]] || {
+[[ $(grep -c 'flake prefetch' "$work/nix.log") == "$before" ]] || {
 	echo "FAIL: a git project without a flake indexed the flake above it" >&2
 	exit 1
 }
 (cd "$work/plain" && SELECTION=x PATH=$work/bin:$PATH XDG_CACHE_HOME=$work/plaincache XDG_CONFIG_HOME=$work/config \
 	SEEN_CONFIG=$work/seen-config NIX_LOG=$work/nix.log "$BASH" -euo pipefail "$script" >/dev/null 2>&1)
-[[ $(grep -c 'flake metadata' "$work/nix.log") == "$before" ]] || {
+[[ $(grep -c 'flake prefetch' "$work/nix.log") == "$before" ]] || {
 	echo "FAIL: a flake outside a git repo was copied to the store for indexing" >&2
 	exit 1
 }
