@@ -168,6 +168,10 @@
             inherit pkgs;
             home = self.homeConfigurations."jsg@amd";
           };
+          restic-home-excludes = import ./tests/restic-home-excludes.nix {
+            inherit pkgs;
+            home = self.homeConfigurations."jsg@amd";
+          };
         }
       );
       packages = forAllSystems (

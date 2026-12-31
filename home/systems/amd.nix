@@ -58,6 +58,130 @@ in
     ]
   );
 
+  services.restic = {
+    enable = true;
+    backups =
+      let
+        home = config.home.homeDirectory;
+        repo = {
+          repository = "rclone:gdrive-private:backups/amd";
+          passwordCommand = "${lib.getExe' pkgs.coreutils "timeout"} 5m ${lib.getExe pkgs.python3Packages.keyring} get restic gdrive-private";
+          extraOptions = [ "rclone.program=${lib.getExe pkgs.rclone}" ];
+          rcloneOptions.drive-use-trash = false;
+        };
+      in
+      {
+        gdrive-private = repo // {
+          initialize = true;
+          paths = [ home ];
+
+          extraBackupArgs = [
+            "--one-file-system"
+            "--exclude-caches"
+            "--retry-lock=30m"
+          ];
+
+          exclude = [
+            "${home}/dropbox-private"
+            "${home}/gdrive-private"
+            "${home}/gphotos-private"
+            "${home}/mega-private"
+            "${home}/onedrive-*"
+
+            "${home}/.agent-browser/browsers"
+            "${home}/.android*/avd"
+            "${home}/.android*/cache"
+            "${home}/.bun/install/cache"
+            "${home}/.cargo/git"
+            "${home}/.cargo/registry"
+            "${home}/.config/**/Cache"
+            "${home}/.config/**/CacheStorage"
+            "${home}/.config/**/CachedData"
+            "${home}/.config/**/Code Cache"
+            "${home}/.config/**/GPUCache"
+            "${home}/.config/**/component_crx_cache"
+            "${home}/.docker/buildx"
+            "${home}/.gradle/caches"
+            "${home}/.gradle/wrapper"
+            "${home}/.local/share/NuGet/http-cache"
+            "${home}/.local/share/Steam"
+            "${home}/.local/share/Trash"
+            "${home}/.local/share/baloo"
+            "${home}/.local/share/containers/storage/overlay*"
+            "${home}/.local/share/pnpm/store"
+            "${home}/.local/share/uv"
+            "${home}/.npm/_cacache"
+            "${home}/.npm/_npx"
+            "${home}/.nuget/packages"
+            "${home}/.pub-cache"
+            "${home}/.rustup/downloads"
+            "${home}/.rustup/tmp"
+            "${home}/.rustup/toolchains"
+            "${home}/.texlive*"
+            "${home}/.var/app/*/cache"
+            "${home}/go/pkg"
+
+            ".cache"
+            ".direnv"
+            ".dspy_cache"
+            ".terraform"
+            ".uv-cache"
+            ".venv"
+            "__pycache__"
+            "lib/python*/site-packages"
+            "node_modules"
+          ];
+
+          timerConfig = {
+            OnCalendar = "hourly";
+            RandomizedDelaySec = "5m";
+          };
+        };
+
+        gdrive-private-maintenance = repo // {
+          createWrapper = false;
+
+          backupPrepareCommand = "until ${repo.passwordCommand} >/dev/null; do sleep 600; done";
+
+          pruneOpts = [
+            "--retry-lock=2h"
+            "--keep-hourly 48"
+            "--keep-daily 14"
+            "--keep-weekly 8"
+            "--keep-monthly 12"
+            "--keep-yearly 3"
+          ];
+
+          checkOpts = [
+            "--retry-lock=2h"
+            "--with-cache"
+          ];
+
+          timerConfig = {
+            OnCalendar = "Sun *-*-* 12:30:00";
+            RandomizedDelaySec = "15m";
+            Persistent = true;
+          };
+        };
+      };
+  };
+
+  systemd.user.services = {
+    restic-backups-gdrive-private = {
+      Unit.OnFailure = "restic-backup-failed@%N.service";
+      Service.SuccessExitStatus = 3;
+    };
+    restic-backups-gdrive-private-maintenance.Unit.OnFailure = "restic-backup-failed@%N.service";
+
+    "restic-backup-failed@" = {
+      Unit.Description = "Notify that %i failed";
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${lib.getExe pkgs.libnotify} --urgency=critical --app-name=restic \"Google Drive backup failed\" \"Is KeePassXC unlocked? Details: journalctl --user -u %i\"";
+      };
+    };
+  };
+
   # Hermes stages plugins by copy+rename, which fails on read-only store dirs, and rewrites config.yaml itself;
   # so install a writable plugin copy and enforce the Docker sandbox for tool calls instead of owning either file
   home.activation.hermes = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

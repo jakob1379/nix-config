@@ -620,6 +620,13 @@ in
           };
         };
 
+        # The log is ~/.cache/noctalia/noctalia.log, not the journal. Only the log
+        # reports a bar widget that does not exist ("unknown widget"):
+        # `noctalia config validate` accepts it.
+        # ~/.local/state/noctalia/settings.toml overrides these settings.
+        # `noctalia config export merged` prints the result.
+        # Do not run `noctalia theme --builtin-config` in your real home: it writes
+        # every shipped template, not only builtin_ids.
         noctalia = lib.mkIf gui {
           enable = true;
           systemd.enable = false;
